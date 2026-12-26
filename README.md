@@ -1,6 +1,6 @@
 # 모험냥이 스캐너·네비 모듈
 
-DHO Navigator 안에서 [모험냥이](https://mohum-dho.web.app)의 스캐너와 네비를 함께 쓰는 모듈입니다. 배포 파일만 있는 저장소입니다.
+DHO Navigator 안에서 [모험냥이](https://mohum-dho.web.app)의 스캐너와 네비를 함께 쓰는 모듈입니다. 소스는 [`source`](source) 폴더에 있습니다.
 
 **[⬇ 원클릭 설치](https://mohum-dho.web.app/module.html)** · [모듈 파일 받기](https://github.com/nakhunn-png/mohum-module/releases/latest)
 

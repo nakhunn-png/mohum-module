@@ -1,0 +1,38 @@
+{
+  "formatVersion": 1,
+  "moduleId": "com.tigernyang.mohum",
+  "name": "모험냥이 스캐너·네비",
+  "version": "1.1.0",
+  "description": "게임 화면의 발견물 목록과 세계지도를 읽어 모험냥이(mohum-dho.web.app) 도감에 표시하고, 측량 좌표를 읽어 지도에 내 배를 보여 줍니다. 화면만 읽고 게임은 조작하지 않으며, 읽은 것은 이 PC 안에서만 모험냥이로 보냅니다.",
+  "publisher": { "id": "com.tigernyang", "name": "타이거냥이" },
+  "license": "MIT",
+  "minimumManagerVersion": "2.2.3",
+  "sdkVersion": "1",
+  "dockIcon": "assets/icon.png",
+  "capabilities": ["sidecar.resident", "sidecar.allGameClients", "service.background", "storage.local", "messages.local", "notifications.show"],
+  "sidecars": [
+    {
+      "resourceId": "mohum",
+      "path": "runtime/sidecars/mohum/mohum-side.exe",
+      "platform": "windows-x86_64",
+      "protocol": "ndjson-v1",
+      "mode": "resident",
+      "timeoutMs": 10000,
+      "bundle": { "directory": "runtime/sidecars/mohum/" }
+    }
+  ],
+  "service": { "serviceId": "link", "label": "스캐너·네비", "entry": "services/link.js" },
+  "surfaces": [
+    {
+      "surfaceId": "module.com.tigernyang.mohum.panel",
+      "name": "panel",
+      "label": "모험냥이",
+      "contractVersion": 1,
+      "presentation": "panel",
+      "preferredSize": { "width": 400, "height": 620 },
+      "html": "surfaces/panel/index.html",
+      "css": "surfaces/panel/main.css",
+      "entry": "surfaces/panel/main.js"
+    }
+  ]
+}
