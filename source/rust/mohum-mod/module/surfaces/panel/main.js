@@ -111,7 +111,7 @@ $('re').addEventListener('click', () => void cmd('rescan'));
 // 창이 닫히면 스캐너를 끈다. 끄고 알리는 것은 service 가 한다 (services/link.js)
 let gone = false;
 addEventListener('pagehide', () => { gone = true; void cmd('bye'); }, { once: true });
-try { await messages.subscribe('ping', () => { if (!gone) void cmd('here'); }); } catch { /* 아래에서도 안 된다 */ }
+try { await messages.subscribe('ping', ({ payload }) => { if (!gone) void cmd('here', { n: payload?.n }); }); } catch { /* 아래에서도 안 된다 */ }
 
 draw();
 try { read((await storage.getSnapshot()).values); } catch { /* 네비만 켠 것으로 보인다 */ }

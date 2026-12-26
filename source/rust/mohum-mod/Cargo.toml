@@ -1,6 +1,6 @@
 [package]
 name = "mohum-mod"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2024"
 description = "모험냥이 스캐너·네비 모듈: DHO Navigator 가 켜 두는 프로그램. 스캐너(mohum-scan)와 네비(mohum-nav)의 읽기를 함께 돌린다"
 

@@ -11,22 +11,28 @@ try { sw = pick((await storage.getSnapshot()).values); } catch { /* 못 읽으�
 const scanOff = () => storage.batch({ operations: [{ kind: 'set', key: 'ui.scanOff', value: true }] }).catch(() => {});
 // 스캐너는 렉이 있어 패널이 열려 있는 동안만 켠다 (2026-12-27 사용자). Navigator 를 켠 직후에는 늘 꺼져 있다
 if (!sw.scanOff) { sw.scanOff = true; await scanOff(); }
-// 패널이 닫혔나: 패널은 닫히면서 'bye' 를 보내고, 못 보낸 때를 위해 열려 있는지 3초마다 물어본다
-let seen = 0, wait = null;
-const ask = () => void messages.publish('ping', {}).catch(() => {});
+// 패널이 닫혔나: 패널은 닫히면서 'bye' 를 보낸다. 받으면 읽기를 그 자리에서 멈추고(paused), 1초 안에 다른 패널이 답하지 않으면 스위치도 끈다 (2026-12-27 사용자: 닫으면 즉시).
+// 'bye' 를 못 보낸 때를 위해 1초마다 물어, 2.5초 답이 없으면 멈추고 5초면 끈다. 멈춘 사이에 답이 오면(창으로 분리 등) 다시 읽는다
+let seen = 0, wait = null, paused = false, no = 0, need = 0;
+const ask = () => void messages.publish('ping', { n: ++no }).catch(() => {});
+const pause = (v) => { if (paused !== v) { paused = v; push(); } };
 const closed = () => {
   if (sw.off || sw.scanOff) return;
   sw = { ...sw, scanOff: true };
+  paused = false;
   push();
   void scanOff();
-  void notifications.show({ title: '스캐너를 껐어요', body: '모험냥이 창을 닫으면 스캐너는 꺼져요. 네비는 그대로예요.', level: 'info', dedupeKey: 'scan-closed', durationMs: 6000 }).catch(() => {});
+  void notifications.show({ title: '스캐너를 껐어요', body: '모험냥이 창을 닫으면 스캐너는 꺼져요. 네비는 그대로예요.', level: 'info', presentation: 'banner', durationMs: 5000 }).catch(() => {});
 };
-const bye = () => { const t = Date.now(); clearTimeout(wait); ask(); wait = setTimeout(() => { if (seen <= t) closed(); }, 1000); };
+const bye = () => { if (sw.off || sw.scanOff) return; const t = Date.now(); clearTimeout(wait); need = no + 1; pause(true); ask(); wait = setTimeout(() => { if (seen <= t) closed(); }, 1000); };
 const beat = setInterval(() => {
   if (sw.off || sw.scanOff) { seen = Date.now(); return; }
-  if (Date.now() - seen > 10000) closed(); else ask();
-}, 3000);
-const push = () => { void handle?.send({ kind: 'set', ...sw }).catch(() => {}); };
+  const t = Date.now() - seen;
+  if (t > 5000) return closed();
+  if (t > 2500) pause(true);
+  ask();
+}, 1000);
+const push = () => { void handle?.send({ kind: 'set', ...sw, scanOff: sw.scanOff || paused }).catch(() => {}); };
 
 const onEvent = (e) => {
   if (e.kind === 'state') {
@@ -46,11 +52,14 @@ try {
     if (sw.scanOff && !n.scanOff) seen = Date.now(); // 방금 패널에서 켰다
     if (JSON.stringify(n) === JSON.stringify(sw)) return;
     sw = n;
+    paused = false;
     push();
   }));
   stops.push(await messages.subscribe('cmd', ({ payload }) => {
     if (payload?.kind === 'bye') return bye();
+    if (payload?.kind === 'here' && payload.n < need) return; // 닫힌 패널이 닫히기 전에 보낸 답
     seen = Date.now() + 1;
+    pause(false);
     if (payload?.kind === 'hello') tell({});
     else if (['open', 'rescan', 'pick'].includes(payload?.kind)) void handle?.send(payload).catch(() => {});
   }));
