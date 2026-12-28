@@ -38,6 +38,8 @@ struct Set {
     spend: Mask,
     /// 퀘스트 창의 은색 이름표 '퀘스트 의뢰소' (둘레 1점 포함)
     label: Mask,
+    /// 퀘스트를 받는 창의 왼쪽 위 이름표 '의뢰'. 내 퀘스트창에는 없다
+    list: Mask,
     /// 이미 받은 퀘스트에만 나오는 '※같은 퀘스트는 / 중복해서 받을 수 없습니다.' 의 두 조각
     taken: [Mask; 2],
     /// (칸, 둘째 줄의 글자, 첫 줄 끝에 남은 글자)
@@ -169,6 +171,7 @@ impl Reader {
             .map(|&e| {
                 let mut mask = |t: &str| tpl(&mut f, t, e).and_then(|g| trim_mask(&g.gt(100.0)));
                 let (spend, label) = (mask("소비하여").unwrap(), margin(&mask("퀘스트 의뢰소").unwrap()));
+                let list = margin(&mask("의뢰").unwrap());
                 let taken = [mask("중복해서").unwrap(), mask("같은").unwrap()];
                 let mut boxes = vec![];
                 for (i, b) in BOXES.iter().enumerate() {
@@ -194,7 +197,7 @@ impl Reader {
                     m.wide = vec![None; l.len()];
                     m
                 };
-                Set { e, spend, label, taken, boxes, names: nm(&names.iter().map(|s| s.to_string()).collect::<Vec<_>>()), offices: nm(&offices) }
+                Set { e, spend, label, list, taken, boxes, names: nm(&names.iter().map(|s| s.to_string()).collect::<Vec<_>>()), offices: nm(&offices) }
             })
             .collect();
         Reader { quests, ids, sets, cache: HashMap::new() }
@@ -225,11 +228,14 @@ impl Reader {
         })
     }
 
-    /// 퀘스트 창의 '퀘스트 의뢰소' 이름표 자리
+    /// 퀘스트를 받는 창의 '퀘스트 의뢰소' 이름표 자리. 내 퀘스트창에도 같은 이름표가 있어서, 두루마리 위의 '의뢰' 가 있을 때만 (2026-12-28 사용자)
     pub fn label(&self, g: &Rgb) -> Option<(i64, i64)> {
         // 은색 바탕에 검은 글자: 어두운 점이 글자
         let m = g.min_channel().lt(110.0);
-        self.sets.iter().find_map(|s| find(&m, &s.label)).map(|(x, y)| (x as i64 + 1, y as i64 + 1))
+        self.sets.iter().find_map(|s| {
+            let (x, y) = find(&m, &s.label).map(|(x, y)| (x as i64 + 1, y as i64 + 1))?;
+            find(&m.crop(x - 145, y - 78, x - 80, y - 45), &s.list).map(|_| (x, y))
+        })
     }
 
     /// 이미 받은 퀘스트인가. 받은 퀘스트는 어느 칸으로 뽑아도 목록에 늘 나온다 (2026-12-28 사용자)
@@ -364,6 +370,15 @@ mod tests {
             let at = rd.label(&p).unwrap();
             assert!((1..=10).all(|n| !rd.taken(&p, at, n)));
         }
+    }
+
+    /// 내 퀘스트창은 읽지 않는다 (사용자의 캡처. 글 칸은 다른 유저의 이름이 비쳐서 지웠다)
+    #[test]
+    fn leaves_my_quests_alone() {
+        let (rd, g) = (Reader::new(), load_rgb(include_bytes!("../tests/mine.png")).unwrap());
+        let m = g.min_channel().lt(110.0);
+        assert!(rd.sets.iter().any(|s| find(&m, &s.label).is_some())); // 같은 이름표가 있다
+        assert_eq!(rd.label(&g), None);
     }
 
     /// 기한이 있는 퀘스트 ('잔여일수 30일')

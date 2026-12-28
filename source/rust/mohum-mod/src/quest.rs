@@ -3,6 +3,8 @@
 #![allow(dead_code)] // 퀘스트 스캐너 exe 만 쓰는 것이 있다
 #[path = "../../mohum-quest/src/book.rs"]
 pub mod book;
+#[path = "../../mohum-quest/src/head.rs"]
+mod head;
 #[path = "../../mohum-quest/src/map.rs"]
 mod map;
 #[path = "../../mohum-quest/src/net.rs"]

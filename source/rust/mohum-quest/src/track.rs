@@ -46,6 +46,11 @@ impl Track {
         }
     }
 
+    /// 칸을 아는 목록이 있거나 곧 열릴 것임
+    pub fn busy(&self) -> bool {
+        self.armed.is_some() || self.batch.is_some()
+    }
+
     pub fn armed(&self) -> bool {
         self.armed.is_some()
     }
@@ -55,6 +60,11 @@ impl Track {
         if let Some(a) = self.armed.as_mut().filter(|a| t - a.1 <= WAIT) {
             a.1 = t;
         }
+    }
+
+    /// 보통 알선의 목록이 떠 있음: 고른 칸도 앞의 목록도 잊는다
+    pub fn forget(&mut self) {
+        (self.armed, self.batch) = (None, None);
     }
 
     /// 화면에 보여 줄 칸과 읽은 퀘스트들 (번호 순)

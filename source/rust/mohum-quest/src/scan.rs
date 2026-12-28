@@ -2,6 +2,7 @@
 //! 화면만 읽는다: 게임 파일·메모리를 건드리지 않고 키·마우스도 보내지 않는다 (퀘스트는 사용자가 누른다)
 use super::book::{Book, Line};
 use super::grab::Grab;
+use super::head::{self, Head, Kind};
 use super::map::Map;
 use super::panel::{self, Show, View};
 use super::read::{BOXES, Info, Reader, title_mask};
@@ -68,13 +69,15 @@ pub struct Watch {
     win: isize,
     rest: HashMap<isize, State>,
     missed: Vec<Vec<u8>>,
+    /// 지금 화면의 맨 위 제목. 목적지별 알선의 목록만 적는다 (2026-12-28 사용자)
+    pub head: Kind,
     /// 보통 퀘스트 창에서도 고른 퀘스트의 선행·후행·도착지를 HUD 에 보인다 (모듈만, 2026-12-28 사용자)
     pub info: bool,
 }
 
 impl Watch {
     pub fn new(rd: Reader, book: Book) -> Self {
-        Watch { rd, book, map: Map::new(), s: State::default(), win: 0, rest: HashMap::new(), missed: vec![], info: false }
+        Watch { rd, book, map: Map::new(), s: State::default(), win: 0, rest: HashMap::new(), missed: vec![], head: Kind::Unknown, info: false }
     }
 
     /// 앞에 있는 게임 창이 바뀌었으면 그 창의 상태로 바꾼다
@@ -88,10 +91,11 @@ impl Watch {
     /// 지금 HUD 에 보일 것
     pub fn view(&self) -> View {
         let (dest, quests) = if self.s.unknown || (self.s.pick && !self.s.tr.armed()) { (None, vec![]) } else { self.s.tr.now() };
-        let plain = self.info && self.s.open && dest.is_none();
+        let lost = self.s.open && self.head == Kind::Dest && dest.is_none();
+        let plain = self.info && self.s.open && dest.is_none() && !lost;
         // 목적지를 모른다는 말은 보통 퀘스트 창에서는 필요 없다. 못 읽었다는 말만 남긴다
-        let note = if plain && self.s.name.is_some() { String::new() } else { self.s.note.clone() };
-        View { dest: dest.map(|i| BOXES[i]), quests, note, info: self.s.info.clone(), plain }
+        let note = if lost || (plain && self.s.name.is_some()) { String::new() } else { self.s.note.clone() };
+        View { dest: dest.map(|i| BOXES[i]), quests, note, info: self.s.info.clone(), plain, lost }
     }
 
     /// 화면 하나를 본다
@@ -146,6 +150,10 @@ impl Watch {
                 self.s.info = self.rd.info(n, q.office.as_deref());
             }
         }
+        if self.head == Kind::Plain {
+            self.s.tr.forget();
+            self.s.unknown = true;
+        }
         // 상인·해양 조합의 의뢰는 모험웹에 없다
         if q.office.as_ref().is_some_and(|o| !o.ends_with("모험가조합")) {
             self.s.note = "모험가조합 퀘스트만 적어요".into();
@@ -165,8 +173,13 @@ impl Watch {
         // 이미 받은 퀘스트는 어느 칸으로 뽑아도 나온다 (2026-12-28 사용자)
         if self.rd.taken(g, at, no) {
             self.s.tr.taken(t);
-            self.s.unknown = false;
+            self.s.unknown = self.head == Kind::Plain;
             self.s.note = format!("{no}. {name} (이미 받은 퀘스트라 안 적음)");
+            return;
+        }
+        if self.head != Kind::Dest {
+            self.s.unknown = true;
+            self.s.note = if self.head == Kind::Plain { format!("{no}. {name} (목적지별 알선이 아니라 안 적음)") } else { format!("{no}. {name} (창 제목을 못 읽어 안 적음)") };
             return;
         }
         let got = self.s.tr.quest(no, &name, t);
@@ -209,6 +222,8 @@ impl Watch {
 /// skip: 지금은 볼 필요가 없는 창 (바다에 있음)
 pub fn run(mut w: Watch, find: impl Fn() -> Vec<Hwnd>, mut skip: impl FnMut(Hwnd) -> bool) {
     let mut gr = Grab::new();
+    let heads = Head::new();
+    let mut odd = false; // 못 읽은 제목을 남겼나
     let t0 = Instant::now();
     let (mut wins, mut seen, mut full): (Vec<Hwnd>, Option<Instant>, Option<Instant>) = (vec![], None, None);
     // 창이 가운데에 없는 PC에서는 화면 전체에서 찾은 자리로 옮긴다 (가운데에서 비켜난 거리)
@@ -233,6 +248,16 @@ pub fn run(mut w: Watch, find: impl Fn() -> Vec<Hwnd>, mut skip: impl FnMut(Hwnd
         let y0 = (ch / 2 + off.1 - PART.1 / 2).clamp(0, (ch - PART.1).max(0));
         if let Some(g) = gr.client(h, Some((x0, y0, x0 + PART.0, y0 + PART.1))) {
             w.turn(h);
+            // 제목은 퀘스트 창이 떠 있거나 뜰 때만 본다
+            w.head = Kind::Unknown;
+            if let Some(p) = (w.s.open || w.s.tr.busy()).then(|| gr.client(h, Some((0, 0, head::SIZE.0, head::SIZE.1)))).flatten() {
+                w.head = heads.read(&p);
+                if w.head == Kind::Unknown && w.s.open && w.s.tr.busy() && !std::mem::replace(&mut odd, true) {
+                    log("[제목 못 읽음] 퀘스트 창의 제목을 알아보지 못했다");
+                    let _ = std::fs::create_dir_all(beside("못 읽은 퀘스트"));
+                    let _ = recog::pngio::save_rgb(&beside("못 읽은 퀘스트").join("제목.png"), &p);
+                }
+            }
             w.step(&g, t0.elapsed().as_secs_f64());
             if w.s.show || w.s.tr.armed() {
                 hit = Instant::now();
@@ -251,8 +276,9 @@ pub fn run(mut w: Watch, find: impl Fn() -> Vec<Hwnd>, mut skip: impl FnMut(Hwnd
             let view = w.view();
             panel::set((w.s.show && HUD_ON.load(Ordering::SeqCst) && !view.lines().is_empty()).then(|| Show { view, right: o.0 + px(cx + 368), left: o.0 + px(cx - 368), top: o.1 + px((cy - 198).max(0)), scale: s }));
         }
-        // 「스캔 속도 줄이기」: 확인 창도 퀘스트 창도 없으면 1초에 네 번
-        let nap = if SLOW.load(Ordering::SeqCst) && !w.s.open && !w.s.tr.armed() { 250 } else { 83 };
+        // 확인 창은 금방 지나간다 (2026-12-28 사용자): 지도가 떠 있으면 자주 본다.
+        // 「스캔 속도 줄이기」: 지도도 확인 창도 퀘스트 창도 5초 넘게 없었으면 1초에 네 번
+        let nap = if w.s.pick { 25 } else if SLOW.load(Ordering::SeqCst) && hit.elapsed() > Duration::from_secs(5) { 250 } else { 83 };
         std::thread::sleep(Duration::from_millis(nap).saturating_sub(start.elapsed()).max(Duration::from_millis(15)));
     }
 }
@@ -281,10 +307,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (d, q, black) = (on(include_bytes!("../tests/dialog.png")), on(include_bytes!("../tests/quest.png")), Rgb::new(860, 520, vec![0; 860 * 520 * 3]));
         let mut w = Watch::new(Reader::new(), Book::open(dir.clone()));
+        w.head = Kind::Dest;
         w.step(&q, 0.0);
         w.step(&q, 0.1);
         assert!(w.s.open);
-        assert!(w.view().dest.is_none() && w.view().note.contains("안 적음")); // 알선서 없이 연 창
+        assert!(w.view().dest.is_none() && w.view().lost); // 확인 창을 못 본 채 연 창
         w.step(&black, 0.5);
         assert!(!w.s.show); // HUD 가 사라진다
         w.step(&d, 1.0);
@@ -302,7 +329,7 @@ mod tests {
         assert!(w.s.show && w.view() == View::default()); // 다시 고르는 중
         w.step(&q, 5.0);
         w.step(&q, 5.1);
-        assert!(w.view().dest.is_none() && w.view().note.contains("안 적음"));
+        assert!(w.view().dest.is_none() && w.view().lines()[0].0 == "목적지가 인식되지 않았습니다.");
         assert!(w.book.lines.is_empty());
         w.step(&black, 6.0);
         w.step(&d, 7.0);
@@ -336,6 +363,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (d, k, q) = (on(include_bytes!("../tests/dialog.png")), on(include_bytes!("../tests/taken.png")), on(include_bytes!("../tests/quest.png")));
         let mut w = Watch::new(Reader::new(), Book::open(dir.clone()));
+        w.head = Kind::Dest;
         w.step(&d, 0.0);
         for i in 1..5 {
             w.step(&k, i as f64);
@@ -351,6 +379,68 @@ mod tests {
         w.step(&q, 5.1);
         assert_eq!(w.book.lines.iter().map(|l| (l.of.as_str(), l.name.as_str())).collect::<Vec<_>>(), [("동아프리카", "공작 목장 계획")]);
         assert!(w.view().note.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 목적지별로 뽑은 뒤 내 퀘스트창을 열어도 HUD 가 뜨지 않고 적지도 않는다. 받는 창을 다시 열면 이어서 읽는다
+    #[test]
+    fn my_quests_show_nothing() {
+        let dir = std::env::temp_dir().join(format!("mohum-quest-mine-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (d, q, mine) = (on(include_bytes!("../tests/dialog.png")), on(include_bytes!("../tests/quest.png")), on(include_bytes!("../tests/mine.png")));
+        let mut w = Watch::new(Reader::new(), Book::open(dir.clone()));
+        w.head = Kind::Dest;
+        w.info = true;
+        for (g, t) in [(&d, 0.0), (&q, 1.0), (&q, 1.1)] {
+            w.step(g, t);
+        }
+        assert_eq!(w.book.lines.len(), 1);
+        for t in 2..6 {
+            w.step(&mine, t as f64);
+            assert_eq!(w.book.lines.len(), 1);
+            assert!(!w.s.show && w.view().info.is_none());
+        }
+        w.step(&q, 7.0);
+        w.step(&q, 7.1);
+        assert!(w.s.show && w.view().dest == Some("동아프리카"));
+        assert_eq!(w.book.lines.len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 목적지별로 뽑은 뒤 보통 알선으로 바꾸면, 무엇이 같든 얼마나 빠르든 적지 않는다 (2026-12-28 사용자)
+    #[test]
+    fn a_plain_list_is_never_written() {
+        let (d, q, l, k, black) = (on(include_bytes!("../tests/dialog.png")), on(include_bytes!("../tests/quest.png")), on(include_bytes!("../tests/limit.png")), on(include_bytes!("../tests/taken.png")), Rgb::new(860, 520, vec![0; 860 * 520 * 3]));
+        let dir = std::env::temp_dir().join(format!("mohum-quest-list-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut w = Watch::new(Reader::new(), Book::open(dir.clone()));
+        w.info = true;
+        let mut t = 0.0;
+        let mut go = |w: &mut Watch, h: Kind, l: &[&Rgb]| {
+            w.head = h;
+            for g in l {
+                t += 0.1;
+                w.step(g, t);
+            }
+        };
+        // 받은 퀘스트만 보고 닫은 뒤 / 「의뢰 없음」 뒤 바로 보통 알선
+        go(&mut w, Kind::Dest, &[&d, &black, &k, &k, &black]);
+        go(&mut w, Kind::Plain, &[&q, &q, &q, &black]);
+        go(&mut w, Kind::Unknown, &[&d, &black]);
+        go(&mut w, Kind::Plain, &[&q, &q, &q]);
+        assert!(w.book.lines.is_empty() && w.s.show && w.view().plain && !w.view().lost && w.view().dest.is_none());
+        go(&mut w, Kind::Plain, &[&k, &k]);
+        assert!(w.view().dest.is_none());
+        // 같은 번호에 같은 퀘스트가 또 나와도 (6번은 이미 적힌 것, 3번은 새것)
+        go(&mut w, Kind::Dest, &[&black, &d, &black, &q, &q, &black]);
+        assert_eq!(w.book.lines.len(), 1);
+        go(&mut w, Kind::Plain, &[&q, &q, &l, &l]);
+        assert_eq!(w.book.lines.len(), 1);
+        // 제목을 못 읽은 화면은 적지 않지만 목적지를 잊지도 않는다
+        go(&mut w, Kind::Unknown, &[&black, &d, &black, &q, &q]);
+        assert_eq!(w.book.lines.len(), 1);
+        go(&mut w, Kind::Dest, &[&q, &q, &l, &l]);
+        assert_eq!(w.book.lines.len(), 3);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
