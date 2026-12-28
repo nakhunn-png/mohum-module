@@ -109,7 +109,11 @@ fn teal([r, g, b]: [u8; 3]) -> bool {
 
 /// 이름 글자: 흰색 또는 하늘색(128,255,255 = 아직 보고하지 않은 발견물). 바탕은 청록(58,158,148)이나 어두운 남색
 fn ink(g: &Rgb) -> Mask {
-    Mask { w: g.w, h: g.h, data: g.data.chunks_exact(3).map(|p| p[1] > 200 && p[2] > 200 && p[0] > 90).collect() }
+    Mask { w: g.w, h: g.h, data: g.data.chunks_exact(3).map(inky).collect() }
+}
+
+fn inky(p: &[u8]) -> bool {
+    p[1] > 200 && p[2] > 200 && p[0] > 90
 }
 
 /// 가로줄 y 에서 가장 긴 청록 줄 (끊김 3px 까지는 이어진 것으로)
@@ -581,7 +585,8 @@ pub fn key(g: &Rgb, r: Row) -> Vec<u8> {
     k
 }
 
-/// 클릭할 줄에 두른 빨간 네모는 화면 복사에도 찍힌다. 네모는 글자가 없는 점(줄의 2~14번째 점 밖)에만 그리므로, 거기를 그 줄의 바탕색으로 되돌린다
+/// 클릭할 줄에 두른 빨간 네모는 화면 복사에도 찍힌다. 네모는 글자가 없는 점에만 그리므로, 거기를 그 줄의 바탕색으로 되돌린다.
+/// 글자는 줄의 2~14번째 점에 있지만 3~15번째에 그려지는 창도 있다 (2026-12-28 사용자의 캡처). 글자색인 점은 어디에 있든 지우지 않는다
 pub fn unframe(g: &mut Rgb, x: (i64, i64), cy: i64) {
     let top = cy + TITLE_DY - 9;
     let (x0, x1) = (x.0.max(0), x.1.min(g.w as i64 - 1));
@@ -594,9 +599,11 @@ pub fn unframe(g: &mut Rgb, x: (i64, i64), cy: i64) {
     for y0 in (0..ROWS).map(|k| top + k * ROW_H).filter(|y| *y >= 0 && y + ROW_H <= g.h as i64) {
         let c = g.px((x0 + 16) as usize, (y0 + 8) as usize);
         for y in y0..y0 + ROW_H {
-            for x in (x0..=x1).filter(|x| !(2..15).contains(&(y - y0)) || *x < x0 + 3 || *x > x1 - 3) {
+            for x in (x0..=x1).filter(|x| !(2..16).contains(&(y - y0)) || *x < x0 + 3 || *x > x1 - 3) {
                 let i = (y as usize * g.w + x as usize) * 3;
-                g.data[i..i + 3].copy_from_slice(&c);
+                if !inky(&g.data[i..i + 3]) {
+                    g.data[i..i + 3].copy_from_slice(&c);
+                }
             }
         }
     }
@@ -642,6 +649,22 @@ mod tests {
             let want = *r.ids[name].iter().next().unwrap();
             assert_eq!((p, c), (Pick::Id(want), Some(cat)), "{f} {row:?}");
         }
+    }
+
+    /// 글자가 한 점 아래(줄의 3~15번째 점)에 그려지는 창: 네모를 지울 때 글자 맨 아랫줄까지 지워 열 줄을 다 못 읽었다 (2026-12-28 사용자의 캡처)
+    #[test]
+    fn reads_under_red_boxes() {
+        let mut g = load("list_f.png");
+        let mut rd = Reader::new();
+        let cy = 25;
+        unframe(&mut g, (14, 291), cy);
+        let r = find_row(&g).expect("고른 줄을 못 찾음");
+        assert_eq!(r, Row { x0: 14, x1: 291, y: 77 });
+        let (p, t) = rd.read(&g, r).unwrap();
+        assert_eq!((p, t), (Pick::Id(2737), Some(("미술품", cy))));
+        let l: Vec<Pick> = rd.others(&g, r, ("미술품", cy)).into_iter().map(|p| p.0).collect();
+        let same = || Pick::Same("라오콘".into());
+        assert_eq!(l, [Pick::Id(1304), Pick::Id(1260), Pick::Id(2487), Pick::Id(1305), Pick::Id(1261), Pick::Id(2902), Pick::Id(1262), same(), same()]);
     }
 
     #[test]
