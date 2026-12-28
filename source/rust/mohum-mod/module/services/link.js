@@ -1,13 +1,14 @@
 // Navigator 가 켜지면 상주 프로그램 mohum(스캐너·네비)을 시작하고, 패널과 잇는다.
-// 패널의 스위치는 storage 의 ui.off·ui.scanOff·ui.navOff 에 남는다. 지금 상태는 메시지 'state', 단추는 메시지 'cmd' 로 오간다.
+// 패널의 스위치는 storage 의 ui.off·ui.scanOff·ui.navOff·ui.questOff·ui.questSendOff·ui.questHudOff 에 남는다. 지금 상태는 메시지 'state', 단추는 메시지 'cmd' 로 오간다.
 import { messages, notifications, sidecars, storage } from '@dho/sdk';
 
 let handle = null, last = { side: 'starting' };
 const tell = (v) => { last = { ...last, ...v }; void messages.publish('state', last).catch(() => {}); };
-const pick = (v) => ({ off: v['ui.off'] === true, scanOff: v['ui.scanOff'] !== false, navOff: v['ui.navOff'] === true });
+const pick = (v) => ({ off: v['ui.off'] === true, scanOff: v['ui.scanOff'] !== false, navOff: v['ui.navOff'] === true,
+  questOff: v['ui.questOff'] === true, questSendOff: v['ui.questSendOff'] === true, questHudOff: v['ui.questHudOff'] === true });
 
-let sw = { off: false, scanOff: true, navOff: false };
-try { sw = pick((await storage.getSnapshot()).values); } catch { /* 못 읽으면 네비만 켠다 */ }
+let sw = { off: false, scanOff: true, navOff: false, questOff: false, questSendOff: false, questHudOff: false };
+try { sw = pick((await storage.getSnapshot()).values); } catch { /* 못 읽으면 처음 값대로 */ }
 const scanOff = () => storage.batch({ operations: [{ kind: 'set', key: 'ui.scanOff', value: true }] }).catch(() => {});
 // 스캐너는 렉이 있어 패널이 열려 있는 동안만 켠다 (2026-12-27 사용자). Navigator 를 켠 직후에는 늘 꺼져 있다
 if (!sw.scanOff) { sw.scanOff = true; await scanOff(); }
@@ -22,7 +23,7 @@ const closed = () => {
   paused = false;
   push();
   void scanOff();
-  void notifications.show({ title: '스캐너를 껐어요', body: '모험냥이 창을 닫으면 스캐너는 꺼져요. 네비는 그대로예요.', level: 'info', presentation: 'banner', durationMs: 5000 }).catch(() => {});
+  void notifications.show({ title: '발견물/아틀라스 스캐너를 껐어요', body: '모험냥이 창을 닫으면 꺼져요. 퀘스트 스캐너와 네비는 그대로예요.', level: 'info', presentation: 'banner', durationMs: 5000 }).catch(() => {});
 };
 const bye = () => { if (sw.off || sw.scanOff) return; const t = Date.now(); clearTimeout(wait); need = no + 1; pause(true); ask(); wait = setTimeout(() => { if (seen <= t) closed(); }, 1000); };
 const beat = setInterval(() => {

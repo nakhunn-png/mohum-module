@@ -18,7 +18,7 @@
     <div class="pkA"><button id="pkX" type="button">나중에</button><button id="pkY" class="yes" type="button">등록하기</button></div>
   </section>
   <div id="main" class="main">
-  <div class="sh"><h2>스캐너</h2><button id="chg" class="chg" type="button" title="등록할 캐릭터 바꾸기" hidden><b></b><span></span></button><label class="sw"><input type="checkbox" id="scanOn" role="switch" aria-label="스캐너"><i></i><span>꺼짐</span></label></div>
+  <div class="sh"><h2>발견물/아틀라스 스캐너</h2><button id="chg" class="chg" type="button" title="등록할 캐릭터 바꾸기" hidden><b></b><span></span></button><label class="sw"><input type="checkbox" id="scanOn" role="switch" aria-label="발견물/아틀라스 스캐너"><i></i><span>꺼짐</span></label></div>
   <div id="two" class="two">
     <div id="d" class="t">
       <h3><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 8C12 5 7 5 3 6v19c4-1 9-1 13 2 4-3 9-3 13-2V6c-4-1-9-1-13 2zM16 8v19"/></svg>발견물</h3>
@@ -32,6 +32,12 @@
     </div>
   </div>
   <button id="re" class="re" type="button">세계지도 다시 읽기</button>
+  <div class="sh"><h2>퀘스트 스캐너</h2><label class="sw"><input type="checkbox" id="questOn" role="switch" aria-label="퀘스트 스캐너" checked><i></i><span>켜짐</span></label></div>
+  <div id="quest" class="quest">
+    <div class="qn"><b id="qN">0</b><small>개 모음</small><p id="qS"></p></div>
+    <label class="sw row"><span>목적지별 퀘스트 스캔 내역 서버로 자동전송</span><input type="checkbox" id="sendOn" role="switch" checked><i></i></label>
+    <label class="sw row"><span>퀘스트 스캐너 HUD 보이기</span><input type="checkbox" id="hudOn" role="switch" checked><i></i></label>
+  </div>
   <div class="sh"><h2>네비</h2><label class="sw"><input type="checkbox" id="navOn" role="switch" aria-label="네비" checked><i></i><span>켜짐</span></label></div>
   <div id="nav" class="nav">
     <svg class="dial" viewBox="0 0 66 66" aria-hidden="true"><circle cx="33" cy="33" r="31"/><text x="33" y="14" text-anchor="middle">N</text><path id="ship" d="M33 17l8 27-8-5-8 5z"/><path id="none" d="M27 35h12"/></svg>
@@ -40,5 +46,5 @@
   </div>
   <p id="first" class="first" hidden><b>처음 한 번은 꼭 아래 단추로 열어 주세요.</b><br>그다음부터는 mohum-dho.web.app 주소로 열어도 등록돼요.</p>
   <button id="go" class="go" type="button">모험웹 열기 ↗</button>
-  <footer><span id="foot">화면만 읽고 게임은 조작하지 않아요</span><span>1.1.1</span></footer>
+  <footer><span id="foot">화면만 읽고 게임은 조작하지 않아요</span><span>1.1.2</span></footer>
 </main>

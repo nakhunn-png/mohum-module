@@ -83,6 +83,12 @@ impl NavHub {
         self.m.lock().unwrap().1.values().next().cloned()
     }
 
+    /// 이 창의 측량 좌표를 지금 읽고 있나 = 바다에 있나
+    #[allow(dead_code)] // 모험냥이 모듈만 쓴다
+    pub fn at_sea(&self, wid: Hwnd) -> bool {
+        self.m.lock().unwrap().1.contains_key(&wid)
+    }
+
     pub fn drop_ship(&self, wid: Hwnd) {
         let mut g = self.m.lock().unwrap();
         if g.1.remove(&wid).is_some() {

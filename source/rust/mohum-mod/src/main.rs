@@ -1,9 +1,10 @@
 #![windows_subsystem = "windows"]
 //! 모험냥이 스캐너·네비 모듈의 상주 sidecar (DHO Navigator 2.2.3+, ndjson-v1).
-//! 화면만 읽는다: 게임 파일·메모리를 건드리지 않고 키·마우스도 보내지 않는다. 인터넷에는 아무것도 올리지 않는다.
+//! 화면만 읽는다: 게임 파일·메모리를 건드리지 않고 키·마우스도 보내지 않는다. 인터넷에는 퀘스트 스캐너의 기록만, 자동전송을 켜 두었을 때 올린다.
 //!
 //! - 스캐너: mohum-scan 의 읽기·게임 화면 안내를 그대로. 게임이 맨 앞 창일 때 필요한 칸만 복사한다.
 //! - 네비: mohum-nav 의 읽기를 그대로. 시세 모듈·감지기·네비가 이미 배 위치를 읽고 있으면 쉰다.
+//! - 퀘스트 스캐너: mohum-quest 의 읽기를 그대로 (quest.rs). 바다에서는 쉰다.
 //! - 읽는 창은 Navigator 가 알려 준 게임 창뿐이다 (`target` 줄의 clients).
 #[path = "../../mohum-scan/src/atlas.rs"]
 mod atlas;
@@ -14,6 +15,7 @@ mod cats;
 mod grab;
 #[path = "../../mohum-scan/src/guide.rs"]
 mod guide;
+mod helm;
 #[path = "../../mohum-scan/src/hud.rs"]
 mod hud;
 #[path = "../../mohum-scan/src/link.rs"]
@@ -22,6 +24,7 @@ mod link;
 mod nav;
 #[path = "../../mohum-nav/src/read.rs"]
 mod navread;
+mod quest;
 #[path = "../../mohum-scan/src/read.rs"]
 mod read;
 #[path = "../../mohum-scan/src/scan.rs"]
@@ -83,6 +86,9 @@ struct Ctl {
     all: AtomicBool,
     scan: AtomicBool,
     nav: AtomicBool,
+    quest: AtomicBool,
+    /// 퀘스트 스캐너 exe 가 켜져 있다
+    quest_exe: AtomicBool,
     /// 모험냥이 스캐너 exe 가 켜져 있다
     exe: AtomicBool,
     /// 이미 배 위치를 읽고 있는 프로그램
@@ -98,12 +104,22 @@ impl Ctl {
         if self.nav.load(Ordering::SeqCst) && self.other.lock().unwrap().is_none() { self.wins.lock().unwrap().clone() } else { vec![] }
     }
 
-    /// {off, scanOff, navOff}: 패널의 스위치 셋
+    fn quest_on(&self) -> bool {
+        self.quest.load(Ordering::SeqCst) && !self.quest_exe.load(Ordering::SeqCst)
+    }
+
+    fn quest_wins(&self) -> Vec<Hwnd> {
+        if self.quest_on() { self.wins.lock().unwrap().clone() } else { vec![] }
+    }
+
+    /// {off, scanOff, navOff, questOff, questSendOff, questHudOff}: 패널의 스위치들
     fn set(&self, v: &Value, hub: &link::Hub) {
         let is = |k: &str| v[k].as_bool() == Some(true);
         self.all.store(!is("off"), Ordering::SeqCst);
         self.nav.store(!is("off") && !is("navOff"), Ordering::SeqCst);
         self.scan.store(!is("off") && !is("scanOff"), Ordering::SeqCst);
+        self.quest.store(!is("off") && !is("questOff"), Ordering::SeqCst);
+        quest::set(!is("questHudOff"), !is("questSendOff"));
         self.tell(hub);
     }
 
@@ -168,6 +184,10 @@ fn watch(ctl: Arc<Ctl>, hub: Arc<link::Hub>, mine: Option<u16>) {
             log(if exe { "[스캐너] 모험냥이 스캐너 exe 가 켜져 있어 쉰다" } else { "[스캐너] exe 가 꺼져서 다시 읽는다" });
             ctl.tell(&hub);
         }
+        let exe = unsafe { FindWindowW(w!("MohumQuestMain"), None) }.is_ok();
+        if ctl.quest_exe.swap(exe, Ordering::SeqCst) != exe {
+            log(if exe { "[퀘스트] 퀘스트 스캐너 exe 가 켜져 있어 쉰다" } else { "[퀘스트] exe 가 꺼져서 다시 읽는다" });
+        }
         for p in (nav::NAV_PORT..nav::NAV_PORT + 4).filter(|p| Some(*p) != mine) {
             if dial(p).is_none() {
                 names.remove(&p);
@@ -195,7 +215,7 @@ fn report(ctl: Arc<Ctl>, book: Arc<book::Book>, hub: Arc<link::Hub>, ships: Arc<
     loop {
         ctl.tell(&hub); // 웹에서 끈 것도 바로 끊는다
         let ship = ships.ship().map(|s| json!({ "x": s["x"], "y": s["y"], "hd": s["hd"].as_f64().or(s["bw"].as_f64()).map(|d| d.round()) }));
-        let v = json!({ "kind": "state", "scan": hub.panel(), "exe": ctl.exe.load(Ordering::SeqCst), "other": *ctl.other.lock().unwrap(), "ship": ship, "linked": linked });
+        let v = json!({ "kind": "state", "scan": hub.panel(), "exe": ctl.exe.load(Ordering::SeqCst), "other": *ctl.other.lock().unwrap(), "ship": ship, "linked": linked, "quest": quest::state(), "questExe": ctl.quest_exe.load(Ordering::SeqCst) });
         if v != last {
             emit(v.clone());
             last = v;
@@ -231,6 +251,7 @@ fn windows_thread() {
     std::thread::spawn(move || unsafe {
         hud::create();
         guide::create();
+        quest::panel::create();
         let _ = tx.send(());
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
@@ -278,6 +299,13 @@ fn main() {
         std::thread::spawn(move || report(c, b, h, s, port.is_some() && nav_port.is_some()));
         let (c, h) = (ctl.clone(), hub.clone());
         std::thread::spawn(move || scan::scan(h, move || c.scan_wins()));
+        let (c, s) = (ctl.clone(), ships.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(3)); // 퀘스트 스캐너 exe 가 있는지 먼저 본다
+            quest::run(s, move || c.quest_wins())
+        });
+        let c = ctl.clone();
+        std::thread::spawn(move || quest::sender(move || c.quest_on()));
         let c = ctl.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2)); // 다른 네비가 있는지 먼저 본다
@@ -401,14 +429,21 @@ mod module_tests {
         let (c, h) = (Ctl::default(), link::Hub::new("t".into(), || {}));
         *c.wins.lock().unwrap() = vec![1];
         c.set(&json!({}), &h);
-        assert!(c.scan_wins() == [1] && c.nav_wins() == [1]);
+        assert!(c.scan_wins() == [1] && c.nav_wins() == [1] && c.quest_wins() == [1]);
+        c.set(&json!({"questOff": true}), &h);
+        assert!(c.quest_wins().is_empty() && !c.quest_on());
+        c.set(&json!({"questHudOff": true, "questSendOff": true}), &h);
+        assert!(c.quest_wins() == [1]);
+        c.quest_exe.store(true, Ordering::SeqCst);
+        assert!(c.quest_wins().is_empty());
+        c.quest_exe.store(false, Ordering::SeqCst);
         c.set(&json!({"scanOff": true}), &h);
         assert!(c.scan_wins().is_empty() && c.nav_wins() == [1]);
         *c.other.lock().unwrap() = Some("시세 모듈".into());
         assert!(c.nav_wins().is_empty());
         *c.other.lock().unwrap() = None;
         c.set(&json!({"off": true}), &h);
-        assert!(c.scan_wins().is_empty() && c.nav_wins().is_empty());
+        assert!(c.quest_wins().is_empty() && c.scan_wins().is_empty() && c.nav_wins().is_empty());
     }
 
     #[test]

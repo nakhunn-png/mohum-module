@@ -120,3 +120,13 @@ footer { display: flex; justify-content: space-between; margin-top: 9px; font-si
 /* 스캐너가 켜져 있는 동안: 창을 닫으면 꺼진다는 안내 */
 footer .say { color: #ffd98a; font-weight: 700; }
 .nav b, .nav p { word-break: keep-all; }
+/* 퀘스트 스캐너 (2026-12-28 사용자) */
+.quest { background: #0b1822; border: 1px solid #22384a; padding: 10px 14px 4px; margin-bottom: 18px; }
+.qn { display: flex; align-items: baseline; gap: 4px; padding-bottom: 8px; }
+.qn b { font-size: 21px; line-height: 1.2; color: #f2c14e; font-variant-numeric: tabular-nums; }
+.qn small { font-size: 12.5px; color: #a9bac9; }
+.qn p { margin: 0 0 0 auto; font-size: 12px; color: #a9bac9; text-align: right; word-break: keep-all; }
+.sw.row { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #1b2e3d; font-size: 12.5px; }
+.sw.row span, .sw.row input:checked ~ span { color: #fff4dc; }
+.sw.row i { flex: none; }
+.new .quest { margin-bottom: 12px; }

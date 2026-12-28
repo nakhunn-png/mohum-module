@@ -5,9 +5,10 @@ import { showDex, setDex } from './dex.js';
 import { drawPick, openPick, picking } from './pick.js';
 const $ = (id) => document.getElementById(id);
 $('cat').src = new URL('../../assets/icon.png', import.meta.url).href;
-const SW = { on: 'ui.off', scanOn: 'ui.scanOff', navOn: 'ui.navOff' };
+const SW = { on: 'ui.off', scanOn: 'ui.scanOff', navOn: 'ui.navOff', questOn: 'ui.questOff', sendOn: 'ui.questSendOff', hudOn: 'ui.questHudOff' };
+const SUB = ['sendOn', 'hudOn']; // 퀘스트 스캐너 안의 스위치. 전체를 끄고 켜도 그대로 둔다
 let tab = 'main';
-let sw = { on: true, scanOn: false, navOn: true }, now = { side: 'starting' };
+let sw = { on: true, scanOn: false, navOn: true, questOn: true, sendOn: true, hudOn: true }, now = { side: 'starting' };
 
 const num = (n) => Number(n).toLocaleString('ko-KR');
 const ST = {
@@ -27,7 +28,7 @@ const line = (s) => {
   if (now.side === 'stopped') return ['ask', `읽는 프로그램이 멈췄어요. Navigator를 다시 켜 주세요 (${now.code ?? '원인 모름'})`];
   if (!s) return ['wait', '준비하고 있어요'];
   if (!s.linked) return ['ask', '모험웹과 이어 줄 자리를 열지 못했어요. PC를 다시 켜 주세요'];
-  if (!sw.scanOn) return ['wait', '스캐너가 꺼져 있어요. 읽을 때만 켜 주세요'];
+  if (!sw.scanOn) return ['wait', '발견물/아틀라스는 읽을 때만 켜 주세요'];
   if (s.exe) return ['wait', '모험냥이 스캐너 프로그램이 켜져 있어 여기서는 쉬어요'];
   if (now.book?.ask) return ['ask', '등록할 캐릭터를 골라 주세요'];
   return ST[s.scan.st] ?? ST.look;
@@ -54,13 +55,13 @@ const draw = () => {
   $('main').hidden = tab !== 'main' || picking();
   $('first').hidden = !bk || bk.met;
   document.querySelector('.panel').classList.toggle('new', !!bk && !bk.met);
-  $('foot').textContent = sw.on && sw.scanOn ? '이 창을 닫으면 스캐너는 꺼져요' : '화면만 읽고 게임은 조작하지 않아요';
+  $('foot').textContent = sw.on && sw.scanOn ? '이 창을 닫으면 발견물/아틀라스 스캐너는 꺼져요' : '화면만 읽고 게임은 조작하지 않아요';
   $('foot').classList.toggle('say', sw.on && sw.scanOn);
   $('chg').hidden = !bk;
   if (bk) { $('chg').querySelector('b').textContent = bk.need ? '캐릭터 고르기' : bk.names[bk.i]; $('chg').querySelector('span').textContent = bk.need ? '' : ' 바꾸기'; }
   for (const id of Object.keys(SW)) {
     $(id).checked = sw[id];
-    $(id).closest('.sw').querySelector('span').textContent = sw[id] ? '켜짐' : '꺼짐';
+    if (!SUB.includes(id)) $(id).closest('.sw').querySelector('span').textContent = sw[id] ? '켜짐' : '꺼짐';
   }
   const s = now.side === 'running' ? now.s : null, c = s?.scan, [cls, text] = line(s);
   $('now').className = `now ${cls}`;
@@ -73,6 +74,13 @@ const draw = () => {
   card($('m'), c?.g ?? 0, c?.gn ?? 0, '지역', bk?.left ? '모험웹을 열면 등록돼요' : c?.gn && c.g >= c.gn ? '모두 읽었어요' : '남은 지역은 게임 화면에 표시해 드려요');
   $('re').disabled = !scan || !c?.gn;
   $('go').disabled = !s;
+  const quest = sw.on && sw.questOn && !s?.questExe, q = s?.quest;
+  $('quest').classList.toggle('rest', !quest);
+  $('qN').textContent = num(q?.n ?? 0);
+  $('qS').textContent = !sw.on || !sw.questOn ? '퀘스트 스캐너가 꺼져 있어요'
+    : s?.questExe ? '퀘스트 스캐너 프로그램이 켜져 있어 여기서는 쉬어요'
+    : q?.sea ? '바다에서는 쉬어요'
+    : (sw.sendOn && q?.sent) || '퀘스트 창을 열면 읽어요';
   const ship = nav && !s?.other ? s?.ship : null;
   $('nav').classList.toggle('rest', !nav);
   $('nav').classList.toggle('sea', !!ship);
@@ -87,11 +95,11 @@ const draw = () => {
 };
 
 const read = (v) => { for (const [id, k] of Object.entries(SW)) sw[id] = id === 'scanOn' ? v[k] === false : v[k] !== true; draw(); };
-// 전체를 끄면 스캐너·네비도 꺼지고, 전체를 켜면 네비만 켜진다(스캐너는 렉이 있어 쓸 때 켠다). 하나를 켜면 전체도 켜진다 (2026-12-27 사용자)
+// 전체를 끄면 셋 다 꺼지고, 전체를 켜면 네비와 퀘스트 스캐너만 켜진다(발견물 스캐너는 렉이 있어 쓸 때 켠다). 하나를 켜면 전체도 켜진다 (2026-12-27·28 사용자)
 for (const id of Object.keys(SW)) {
   $(id).addEventListener('change', () => {
     const v = $(id).checked;
-    const set = id !== 'on' ? (v ? { [id]: true, on: true } : { [id]: false }) : v ? { on: true, navOn: true } : { on: false, scanOn: false, navOn: false };
+    const set = SUB.includes(id) ? { [id]: v } : id !== 'on' ? (v ? { [id]: true, on: true } : { [id]: false }) : v ? { on: true, navOn: true, questOn: true } : { on: false, scanOn: false, navOn: false, questOn: false };
     Object.assign(sw, set);
     draw();
     void storage.batch({ operations: Object.entries(set).map(([k, x]) => ({ kind: 'set', key: SW[k], value: !x })) }).catch(() => {});
@@ -114,7 +122,7 @@ addEventListener('pagehide', () => { gone = true; void cmd('bye'); }, { once: tr
 try { await messages.subscribe('ping', ({ payload }) => { if (!gone) void cmd('here', { n: payload?.n }); }); } catch { /* 아래에서도 안 된다 */ }
 
 draw();
-try { read((await storage.getSnapshot()).values); } catch { /* 네비만 켠 것으로 보인다 */ }
+try { read((await storage.getSnapshot()).values); } catch { /* 처음 값으로 보인다 */ }
 try { await storage.subscribe((s) => read(s.values)); } catch { /* 이 화면에서 바꾼 것만 보인다 */ }
 try {
   await messages.subscribe('state', ({ payload }) => { now = payload ?? now; draw(); });
