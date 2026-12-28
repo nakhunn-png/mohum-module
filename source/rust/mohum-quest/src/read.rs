@@ -233,7 +233,13 @@ impl Reader {
     }
 
     /// 이미 받은 퀘스트인가. 받은 퀘스트는 어느 칸으로 뽑아도 목록에 늘 나온다 (2026-12-28 사용자)
-    pub fn taken(&self, g: &Rgb, (ax, ay): (i64, i64)) -> bool {
+    /// 받은 퀘스트의 두루마리는 번호까지 어둡다. 아래의 글은 때에 따라 다르다: 받을 자리가 다 찼으면 어느 퀘스트에나 '더 이상 퀘스트를 …' 이 나온다
+    pub fn taken(&self, g: &Rgb, (ax, ay): (i64, i64), no: usize) -> bool {
+        let (x, y) = slot((ax, ay), no);
+        // 받지 않은 것은 번호의 흰 점이 145개 이상, 받은 것은 0개
+        if white(&g.crop(x + 4, y + 4, x + 46, y + 46)).data.iter().filter(|v| **v).count() < 40 {
+            return true;
+        }
         let m = white(&g.crop(ax + 300, ay + 150, ax + 545, ay + 290));
         self.sets.iter().any(|s| s.taken.iter().any(|t| find(&m, t).is_some()))
     }
@@ -297,12 +303,17 @@ pub fn title_mask(g: &Rgb, (ax, ay): (i64, i64)) -> Option<Mask> {
     trim_mask(&m.crop(0, 0, end as i64, m.h as i64))
 }
 
+/// no 번째 두루마리의 왼쪽 위
+fn slot((ax, ay): (i64, i64), no: usize) -> (i64, i64) {
+    (ax - 166 + (no as i64 - 1) / 5 * 57, ay - 40 + (no as i64 - 1) % 5 * 56)
+}
+
 /// 왼쪽 두루마리 열 개 가운데 청록 테두리를 두른 것
 fn chosen(g: &Rgb, (ax, ay): (i64, i64)) -> Option<usize> {
     let teal = |x: i64, y: i64| x >= 0 && y >= 0 && x < g.w as i64 && y < g.h as i64 && matches!(g.px(x as usize, y as usize), [r, gr, b] if r < 110 && gr > 130 && b > 90 && gr > r.saturating_add(60));
     (1..=10usize)
         .map(|n| {
-            let (x0, y0) = (ax - 166 + (n as i64 - 1) / 5 * 57, ay - 40 + (n as i64 - 1) % 5 * 56);
+            let (x0, y0) = slot((ax, ay), n);
             // 테두리가 1~2점 비켜나도 되게 안팎 세 줄 가운데 가장 많은 줄
             let side = |f: &dyn Fn(i64, i64) -> (i64, i64)| (-2..=4).map(|d| (6..44).filter(|&k| { let p = f(d, k); teal(p.0, p.1) }).count()).max().unwrap_or(0);
             (n, side(&|d, k| (x0 + d, y0 + k)) + side(&|d, k| (x0 + k, y0 + d)))
@@ -342,10 +353,16 @@ mod tests {
         assert_eq!(rd.quest(&g, at), Seen { no: Some(1), name: Some("큰 강이라는 이름의 강".into()), office: Some("산토도밍고 모험가조합".into()) });
         let m = white(&g.crop(at.0 + 300, at.1 + 150, at.0 + 545, at.1 + 290));
         assert!(rd.sets[0].taken.iter().all(|t| find(&m, t).is_some())); // 두 조각 다 읽힌다
-        assert!(rd.taken(&g, at));
+        assert!(rd.taken(&g, at, 1));
+        // 받을 자리가 다 찬 때: '더 이상 퀘스트를 받을 수 없습니다.' 여도 1번만 받은 것이다
+        let f = load_rgb(include_bytes!("../tests/full.png")).unwrap();
+        let at = rd.label(&f).expect("이름표를 못 찾음");
+        let q = rd.quest(&f, at);
+        assert_eq!((q.no, q.name.as_deref()), (Some(1), Some("큰 강이라는 이름의 강")));
+        assert_eq!((1..=10).filter(|&n| rd.taken(&f, at, n)).collect::<Vec<_>>(), [1]);
         for p in [quest_png(), load_rgb(include_bytes!("../tests/limit.png")).unwrap()] {
             let at = rd.label(&p).unwrap();
-            assert!(!rd.taken(&p, at));
+            assert!((1..=10).all(|n| !rd.taken(&p, at, n)));
         }
     }
 

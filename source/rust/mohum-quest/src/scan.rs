@@ -163,7 +163,7 @@ impl Watch {
             return;
         }
         // 이미 받은 퀘스트는 어느 칸으로 뽑아도 나온다 (2026-12-28 사용자)
-        if self.rd.taken(g, at) {
+        if self.rd.taken(g, at, no) {
             self.s.tr.taken(t);
             self.s.unknown = false;
             self.s.note = format!("{no}. {name} (이미 받은 퀘스트라 안 적음)");
@@ -343,6 +343,10 @@ mod tests {
         assert!(w.book.lines.is_empty());
         assert_eq!(w.view().dest, Some("동아프리카"));
         assert!(w.view().note.contains("이미 받은"));
+        let f = on(include_bytes!("../tests/full.png"));
+        w.step(&f, 4.5);
+        w.step(&f, 4.6);
+        assert!(w.book.lines.is_empty() && w.view().note.contains("이미 받은"));
         w.step(&q, 5.0);
         w.step(&q, 5.1);
         assert_eq!(w.book.lines.iter().map(|l| (l.of.as_str(), l.name.as_str())).collect::<Vec<_>>(), [("동아프리카", "공작 목장 계획")]);
