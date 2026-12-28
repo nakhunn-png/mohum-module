@@ -50,6 +50,13 @@ impl Track {
         self.armed.is_some()
     }
 
+    /// 이미 받은 퀘스트를 보고 있음. 어느 목록에나 있으므로 목록을 가리는 데 쓰지 않고, 고른 칸만 잊지 않게 한다
+    pub fn taken(&mut self, t: f64) {
+        if let Some(a) = self.armed.as_mut().filter(|a| t - a.1 <= WAIT) {
+            a.1 = t;
+        }
+    }
+
     /// 화면에 보여 줄 칸과 읽은 퀘스트들 (번호 순)
     pub fn now(&self) -> (Option<usize>, Vec<(usize, String)>) {
         if let Some((of, _)) = self.armed {
@@ -139,6 +146,22 @@ mod tests {
         t.quest(1, "나", 2.0);
         assert_eq!(t.quest(1, "마", 3.0), Got::Unknown);
         assert_eq!(t.quest(2, "바", 4.0), Got::Unknown);
+    }
+
+    /// 받은 퀘스트가 1번에 늘 있어도 다음 칸의 목록을 앞 칸의 것으로 적지 않는다
+    #[test]
+    fn a_taken_quest_is_left_out() {
+        let mut t = Track::default();
+        t.dialog(2, 1.0);
+        t.taken(2.0);
+        assert_eq!(t.quest(2, "나", 3.0), Got::New(2, 1));
+        t.closed();
+        t.dialog(10, 10.0);
+        t.taken(12.0);
+        t.taken(39.0);
+        t.tick(45.0); // 오래 보고 있어도 고른 칸을 잊지 않는다
+        assert_eq!(t.quest(3, "다", 46.0), Got::New(10, 1));
+        assert_eq!(t.now().1, [(3, "다".to_string())]);
     }
 
     #[test]

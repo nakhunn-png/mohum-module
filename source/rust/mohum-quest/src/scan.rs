@@ -162,6 +162,13 @@ impl Watch {
             self.s.last = Some((no, name));
             return;
         }
+        // 이미 받은 퀘스트는 어느 칸으로 뽑아도 나온다 (2026-12-28 사용자)
+        if self.rd.taken(g, at) {
+            self.s.tr.taken(t);
+            self.s.unknown = false;
+            self.s.note = format!("{no}. {name} (이미 받은 퀘스트라 안 적음)");
+            return;
+        }
         let got = self.s.tr.quest(no, &name, t);
         self.s.unknown = got == Got::Unknown;
         self.s.note.clear();
@@ -319,6 +326,27 @@ mod tests {
         assert!(!w.s.show);
         assert_eq!(w.book.lines.len(), 1);
         assert_eq!((w.book.lines[0].of.as_str(), w.book.lines[0].ids.as_str(), w.book.lines[0].office.as_str()), ("동아프리카", "q3756", "마르세이유 모험가조합"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 이미 받은 퀘스트는 적지 않고, 그 다음에 본 것은 고른 칸으로 적는다
+    #[test]
+    fn leaves_out_a_taken_quest() {
+        let dir = std::env::temp_dir().join(format!("mohum-quest-taken-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (d, k, q) = (on(include_bytes!("../tests/dialog.png")), on(include_bytes!("../tests/taken.png")), on(include_bytes!("../tests/quest.png")));
+        let mut w = Watch::new(Reader::new(), Book::open(dir.clone()));
+        w.step(&d, 0.0);
+        for i in 1..5 {
+            w.step(&k, i as f64);
+        }
+        assert!(w.book.lines.is_empty());
+        assert_eq!(w.view().dest, Some("동아프리카"));
+        assert!(w.view().note.contains("이미 받은"));
+        w.step(&q, 5.0);
+        w.step(&q, 5.1);
+        assert_eq!(w.book.lines.iter().map(|l| (l.of.as_str(), l.name.as_str())).collect::<Vec<_>>(), [("동아프리카", "공작 목장 계획")]);
+        assert!(w.view().note.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

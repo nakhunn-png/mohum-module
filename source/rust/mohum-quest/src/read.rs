@@ -38,6 +38,8 @@ struct Set {
     spend: Mask,
     /// 퀘스트 창의 은색 이름표 '퀘스트 의뢰소' (둘레 1점 포함)
     label: Mask,
+    /// 이미 받은 퀘스트에만 나오는 '※같은 퀘스트는 / 중복해서 받을 수 없습니다.' 의 두 조각
+    taken: [Mask; 2],
     /// (칸, 둘째 줄의 글자, 첫 줄 끝에 남은 글자)
     boxes: Vec<(usize, Option<Mask>, Option<Mask>)>,
     names: NameMatcher,
@@ -167,6 +169,7 @@ impl Reader {
             .map(|&e| {
                 let mut mask = |t: &str| tpl(&mut f, t, e).and_then(|g| trim_mask(&g.gt(100.0)));
                 let (spend, label) = (mask("소비하여").unwrap(), margin(&mask("퀘스트 의뢰소").unwrap()));
+                let taken = [mask("중복해서").unwrap(), mask("같은").unwrap()];
                 let mut boxes = vec![];
                 for (i, b) in BOXES.iter().enumerate() {
                     let forms: Vec<String> = match b.split_once('·') {
@@ -191,7 +194,7 @@ impl Reader {
                     m.wide = vec![None; l.len()];
                     m
                 };
-                Set { e, spend, label, boxes, names: nm(&names.iter().map(|s| s.to_string()).collect::<Vec<_>>()), offices: nm(&offices) }
+                Set { e, spend, label, taken, boxes, names: nm(&names.iter().map(|s| s.to_string()).collect::<Vec<_>>()), offices: nm(&offices) }
             })
             .collect();
         Reader { quests, ids, sets, cache: HashMap::new() }
@@ -227,6 +230,12 @@ impl Reader {
         // 은색 바탕에 검은 글자: 어두운 점이 글자
         let m = g.min_channel().lt(110.0);
         self.sets.iter().find_map(|s| find(&m, &s.label)).map(|(x, y)| (x as i64 + 1, y as i64 + 1))
+    }
+
+    /// 이미 받은 퀘스트인가. 받은 퀘스트는 어느 칸으로 뽑아도 목록에 늘 나온다 (2026-12-28 사용자)
+    pub fn taken(&self, g: &Rgb, (ax, ay): (i64, i64)) -> bool {
+        let m = white(&g.crop(ax + 300, ay + 150, ax + 545, ay + 290));
+        self.sets.iter().any(|s| s.taken.iter().any(|t| find(&m, t).is_some()))
     }
 
     fn text(&mut self, m: &Mask, office: bool) -> Option<String> {
@@ -323,6 +332,21 @@ mod tests {
         assert_eq!(rd.quest(&g, at), Seen { no: Some(6), name: Some("공작 목장 계획".into()), office: Some("마르세이유 모험가조합".into()) });
         assert!(rd.dialog(&g).is_none());
         assert_eq!(rd.which("공작 목장 계획", Some("마르세이유 모험가조합"))[0].calc, "인도");
+    }
+
+    /// 이미 받은 퀘스트 (사용자의 캡처. 글 칸은 다른 유저의 이름이 비쳐서 지웠다)
+    #[test]
+    fn knows_a_taken_quest() {
+        let (mut rd, g) = (Reader::new(), load_rgb(include_bytes!("../tests/taken.png")).unwrap());
+        let at = rd.label(&g).expect("이름표를 못 찾음");
+        assert_eq!(rd.quest(&g, at), Seen { no: Some(1), name: Some("큰 강이라는 이름의 강".into()), office: Some("산토도밍고 모험가조합".into()) });
+        let m = white(&g.crop(at.0 + 300, at.1 + 150, at.0 + 545, at.1 + 290));
+        assert!(rd.sets[0].taken.iter().all(|t| find(&m, t).is_some())); // 두 조각 다 읽힌다
+        assert!(rd.taken(&g, at));
+        for p in [quest_png(), load_rgb(include_bytes!("../tests/limit.png")).unwrap()] {
+            let at = rd.label(&p).unwrap();
+            assert!(!rd.taken(&p, at));
+        }
     }
 
     /// 기한이 있는 퀘스트 ('잔여일수 30일')
