@@ -2,8 +2,8 @@
 //! 모험냥이 스캐너·네비 모듈의 상주 sidecar (DHO Navigator 2.2.3+, ndjson-v1).
 //! 화면만 읽는다: 게임 파일·메모리를 건드리지 않고 키·마우스도 보내지 않는다. 인터넷에는 퀘스트 스캐너의 기록만, 자동전송을 켜 두었을 때 올린다.
 //!
-//! - 스캐너: mohum-scan 의 읽기·게임 화면 안내를 그대로. 게임이 맨 앞 창일 때 필요한 칸만 복사한다.
-//! - 네비: mohum-nav 의 읽기를 그대로. 시세 모듈·감지기·네비가 이미 배 위치를 읽고 있으면 쉰다.
+//! - 스캐너: mohum-scan 의 읽기·게임 화면 안내를 그대로 (발견물·세계지도·메모리얼 앨범). 게임이 맨 앞 창일 때 필요한 칸만 복사한다.
+//! - 네비: mohum-nav 의 읽기를 그대로. 켤 때와 「새로고침」을 누를 때 다른 네비를 보고, 먼저 읽고 있으면 쉰다 (nav::Turn).
 //! - 퀘스트 스캐너: mohum-quest 의 읽기를 그대로 (quest.rs). 바다에서는 쉰다.
 //! - 읽는 창은 Navigator 가 알려 준 게임 창뿐이다 (`target` 줄의 clients).
 #[path = "../../mohum-scan/src/atlas.rs"]
@@ -20,6 +20,8 @@ mod helm;
 mod hud;
 #[path = "../../mohum-scan/src/link.rs"]
 mod link;
+#[path = "../../mohum-scan/src/memo.rs"]
+mod memo;
 #[path = "../../crates/gamji/src/nav.rs"]
 mod nav;
 #[path = "../../mohum-nav/src/read.rs"]
@@ -33,9 +35,7 @@ mod scan;
 use capture::Hwnd;
 use scan::save_miss;
 use serde_json::{Value, json};
-use std::collections::HashMap;
-use std::io::{BufRead, Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -91,8 +91,6 @@ struct Ctl {
     quest_exe: AtomicBool,
     /// 모험냥이 스캐너 exe 가 켜져 있다
     exe: AtomicBool,
-    /// 이미 배 위치를 읽고 있는 프로그램
-    other: Mutex<Option<String>>,
 }
 
 impl Ctl {
@@ -100,8 +98,9 @@ impl Ctl {
         if self.scan.load(Ordering::SeqCst) && !self.exe.load(Ordering::SeqCst) { self.wins.lock().unwrap().clone() } else { vec![] }
     }
 
-    fn nav_wins(&self) -> Vec<Hwnd> {
-        if self.nav.load(Ordering::SeqCst) && self.other.lock().unwrap().is_none() { self.wins.lock().unwrap().clone() } else { vec![] }
+    /// mine = 이 모듈이 배 위치를 읽을 차례
+    fn nav_wins(&self, mine: bool) -> Vec<Hwnd> {
+        if self.nav.load(Ordering::SeqCst) && mine { self.wins.lock().unwrap().clone() } else { vec![] }
     }
 
     fn quest_on(&self) -> bool {
@@ -141,43 +140,8 @@ fn windows_of(line: &Value) -> Vec<Hwnd> {
     l
 }
 
-fn dial(port: u16) -> Option<TcpStream> {
-    TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(200)).ok()
-}
-
-/// 그 자리에서 배 위치를 내주는 프로그램의 이름. 네비가 아니면 None
-fn nav_name(port: u16) -> Option<String> {
-    let mut s = dial(port)?;
-    let _ = s.set_read_timeout(Some(Duration::from_secs(1)));
-    s.write_all(b"GET /api/nav HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").ok()?;
-    let (mut b, mut got) = ([0u8; 4096], vec![]);
-    let data = loop {
-        let n = s.read(&mut b).unwrap_or(0);
-        got.extend_from_slice(&b[..n]);
-        let t = String::from_utf8_lossy(&got).into_owned();
-        if n == 0 && !t.contains("text/event-stream") {
-            return None;
-        }
-        if let Some(d) = t.split_once("data: ").and_then(|d| d.1.split_once("\n\n")).map(|d| d.0.to_string()) {
-            break d;
-        }
-        if n == 0 || got.len() > 60_000 {
-            break String::new();
-        }
-    };
-    let app = serde_json::from_str::<Value>(&data).ok().and_then(|v| v["app"].as_str().map(String::from));
-    Some(match app.as_deref() {
-        Some("모듈") => "시세 모듈",
-        Some("감지기" | "에이레네") => "감지기",
-        Some("네비") => "모험냥이 네비",
-        _ => "다른 네비",
-    }.into())
-}
-
-/// 함께 켜진 스캐너 exe 와 다른 네비를 3초마다 본다.
-/// 다른 네비는 문이 열려 있는지만 두드려 본다: 붙어 있으면 지도를 보는 것으로 알고 더 자주 읽어서 게임이 무거워진다. 이름은 처음 한 번만 묻는다
-fn watch(ctl: Arc<Ctl>, hub: Arc<link::Hub>, mine: Option<u16>) {
-    let mut names: HashMap<u16, Option<String>> = HashMap::new();
+/// 함께 켜진 스캐너 exe 를 3초마다 본다
+fn watch(ctl: Arc<Ctl>, hub: Arc<link::Hub>) {
     loop {
         let exe = unsafe { FindWindowW(w!("MohumScanMain"), None) }.is_ok();
         if ctl.exe.swap(exe, Ordering::SeqCst) != exe {
@@ -188,34 +152,17 @@ fn watch(ctl: Arc<Ctl>, hub: Arc<link::Hub>, mine: Option<u16>) {
         if ctl.quest_exe.swap(exe, Ordering::SeqCst) != exe {
             log(if exe { "[퀘스트] 퀘스트 스캐너 exe 가 켜져 있어 쉰다" } else { "[퀘스트] exe 가 꺼져서 다시 읽는다" });
         }
-        for p in (nav::NAV_PORT..nav::NAV_PORT + 4).filter(|p| Some(*p) != mine) {
-            if dial(p).is_none() {
-                names.remove(&p);
-            } else {
-                names.entry(p).or_insert_with(|| nav_name(p));
-            }
-        }
-        let now = names.values().flatten().next().cloned();
-        let mut g = ctl.other.lock().unwrap();
-        if *g != now {
-            log(&match &now {
-                Some(n) => format!("[네비] {n} 이 배 위치를 읽고 있어 쉰다"),
-                None => "[네비] 다른 네비가 꺼져서 직접 읽는다".into(),
-            });
-            *g = now;
-        }
-        drop(g);
         std::thread::sleep(Duration::from_secs(3));
     }
 }
 
 /// 패널에 보일 지금 상태. 바뀌었을 때만, 1초에 4번까지
-fn report(ctl: Arc<Ctl>, book: Arc<book::Book>, hub: Arc<link::Hub>, ships: Arc<nav::NavHub>, linked: bool) {
+fn report(ctl: Arc<Ctl>, book: Arc<book::Book>, hub: Arc<link::Hub>, ships: Arc<nav::NavHub>, turn: Arc<nav::Turn>, linked: bool) {
     let (mut last, mut shown) = (Value::Null, Value::Null);
     loop {
         ctl.tell(&hub); // 웹에서 끈 것도 바로 끊는다
         let ship = ships.ship().map(|s| json!({ "x": s["x"], "y": s["y"], "hd": s["hd"].as_f64().or(s["bw"].as_f64()).map(|d| d.round()) }));
-        let v = json!({ "kind": "state", "scan": hub.panel(), "exe": ctl.exe.load(Ordering::SeqCst), "other": *ctl.other.lock().unwrap(), "ship": ship, "linked": linked, "quest": quest::state(), "questExe": ctl.quest_exe.load(Ordering::SeqCst) });
+        let v = json!({ "kind": "state", "scan": hub.panel(), "exe": ctl.exe.load(Ordering::SeqCst), "other": turn.other(), "navBusy": turn.busy(), "navUnsure": turn.unsure(), "navReads": turn.reads(), "ship": ship, "linked": linked, "quest": quest::state(), "questExe": ctl.quest_exe.load(Ordering::SeqCst) });
         if v != last {
             emit(v.clone());
             last = v;
@@ -284,21 +231,23 @@ fn main() {
             emit(json!({ "kind": "scan-off" }));
         }).for_module(move |v| b.sync(&v)))
     };
-    ctl.set(&hello["input"], &hub);
-    windows_thread();
-    let port = link::start(hub.clone());
     let ships = Arc::new(nav::NavHub::default());
     ships.set_app("모험냥이", VERSION);
-    let nav_port = nav::start_server(ships.clone());
-    log(&format!("[연결] 스캐너 자리 {port:?} · 네비 자리 {nav_port:?}"));
+    // 네비를 읽을 차례: 켤 때 한 번, 그 뒤에는 「새로고침」을 누를 때만 다른 네비를 본다
+    let turn = nav::Turn::new(ships.clone(), "모험 모듈", log);
+    ctl.set(&hello["input"], &hub);
+    turn.set(ctl.nav.load(Ordering::SeqCst));
+    windows_thread();
+    let port = link::start(hub.clone());
+    log(&format!("[연결] 스캐너 자리 {port:?}"));
     send(&json!({ "t": "ready" }));
     {
         let (c, h) = (ctl.clone(), hub.clone());
-        std::thread::spawn(move || watch(c, h, nav_port));
-        let (c, b, h, s) = (ctl.clone(), book.clone(), hub.clone(), ships.clone());
-        std::thread::spawn(move || report(c, b, h, s, port.is_some() && nav_port.is_some()));
+        std::thread::spawn(move || watch(c, h));
+        let (c, b, h, s, t) = (ctl.clone(), book.clone(), hub.clone(), ships.clone(), turn.clone());
+        std::thread::spawn(move || report(c, b, h, s, t, port.is_some()));
         let (c, h) = (ctl.clone(), hub.clone());
-        std::thread::spawn(move || scan::scan(h, move || c.scan_wins()));
+        std::thread::spawn(move || scan::scan_with(h, move || c.scan_wins(), memo::Watch::new()));
         let (c, s) = (ctl.clone(), ships.clone());
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(3)); // 퀘스트 스캐너 exe 가 있는지 먼저 본다
@@ -306,11 +255,8 @@ fn main() {
         });
         let c = ctl.clone();
         std::thread::spawn(move || quest::sender(move || c.quest_on()));
-        let c = ctl.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(2)); // 다른 네비가 있는지 먼저 본다
-            navread::Reader::new(ships, Default::default(), move || c.nav_wins()).run()
-        });
+        let (c, t) = (ctl.clone(), turn.clone());
+        std::thread::spawn(move || navread::Reader::new(ships, Default::default(), move || c.nav_wins(t.reads())).run());
     }
     for l in lines {
         match l["t"].as_str() {
@@ -318,7 +264,10 @@ fn main() {
             Some("message") => match l["data"]["kind"].as_str() {
                 Some("set") => {
                     ctl.set(&l["data"], &hub);
+                    turn.set(ctl.nav.load(Ordering::SeqCst));
                 }
+                Some("nav") => turn.refresh(),
+                Some("nav-take") => turn.take(),
                 Some("pick") => book.pick(&hub, &l["data"]),
                 Some("open") => open_site(port, ctl.all.load(Ordering::SeqCst)),
                 Some("rescan") => {
@@ -429,7 +378,7 @@ mod module_tests {
         let (c, h) = (Ctl::default(), link::Hub::new("t".into(), || {}));
         *c.wins.lock().unwrap() = vec![1];
         c.set(&json!({}), &h);
-        assert!(c.scan_wins() == [1] && c.nav_wins() == [1] && c.quest_wins() == [1]);
+        assert!(c.scan_wins() == [1] && c.nav_wins(true) == [1] && c.quest_wins() == [1]);
         c.set(&json!({"questOff": true}), &h);
         assert!(c.quest_wins().is_empty() && !c.quest_on());
         c.set(&json!({"questHudOff": true, "questSendOff": true}), &h);
@@ -438,12 +387,9 @@ mod module_tests {
         assert!(c.quest_wins().is_empty());
         c.quest_exe.store(false, Ordering::SeqCst);
         c.set(&json!({"scanOff": true}), &h);
-        assert!(c.scan_wins().is_empty() && c.nav_wins() == [1]);
-        *c.other.lock().unwrap() = Some("시세 모듈".into());
-        assert!(c.nav_wins().is_empty());
-        *c.other.lock().unwrap() = None;
+        assert!(c.scan_wins().is_empty() && c.nav_wins(true) == [1] && c.nav_wins(false).is_empty());
         c.set(&json!({"off": true}), &h);
-        assert!(c.quest_wins().is_empty() && c.scan_wins().is_empty() && c.nav_wins().is_empty());
+        assert!(c.quest_wins().is_empty() && c.scan_wins().is_empty() && c.nav_wins(true).is_empty());
     }
 
     #[test]

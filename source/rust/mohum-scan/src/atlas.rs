@@ -42,9 +42,9 @@ pub struct View {
     pub regions: Option<List>,
 }
 
-struct Names {
-    text: Vec<String>,
-    tpl: Vec<Vec<Gray>>,
+pub struct Names {
+    pub text: Vec<String>,
+    pub tpl: Vec<Vec<Gray>>,
     cache: HashMap<Vec<u8>, (u16, f64)>,
 }
 
@@ -53,11 +53,11 @@ fn draw(f: &mut Gulim, s: &str) -> Vec<Gray> {
 }
 
 impl Names {
-    fn new(f: &mut Gulim, text: Vec<String>) -> Self {
+    pub fn new(f: &mut Gulim, text: Vec<String>) -> Self {
         Names { tpl: text.iter().map(|t| draw(f, t)).collect(), text, cache: HashMap::new() }
     }
 
-    fn best(&mut self, m: &Mask) -> (u16, f64) {
+    pub fn best(&mut self, m: &Mask) -> (u16, f64) {
         let mut key = (m.w as u16).to_le_bytes().to_vec();
         key.extend(m.packbits());
         if let Some(b) = self.cache.get(&key) {
@@ -90,7 +90,7 @@ pub struct Reader {
     pub bad: Vec<Rgb>,
 }
 
-fn ink(g: &Rgb) -> Mask {
+pub fn ink(g: &Rgb) -> Mask {
     Mask { w: g.w, h: g.h, data: g.data.chunks_exact(3).map(|p| p[1] > 140 && p[1].max(p[2]) > 190).collect() }
 }
 

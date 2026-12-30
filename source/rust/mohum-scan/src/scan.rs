@@ -171,12 +171,43 @@ fn unread(g: &Rgb, l: &[(Pick, Row)], pick: Option<(&Pick, Row)>) -> Vec<Row> {
     l.iter().map(|(p, r)| (p, *r)).chain(pick).filter(|(p, _)| matches!(p, Pick::Unknown(..))).map(|x| x.1).filter(|r| read::texty(g, *r)).collect()
 }
 
+/// 목록·세계지도 말고 더 읽을 창 (스캐너의 메모리얼 앨범, memo.rs). 모듈은 쓰지 않는다
+#[allow(unused_variables)]
+pub trait Extra {
+    /// 창이 떠 있어 따라가는 중인가
+    fn on(&self) -> bool {
+        false
+    }
+    fn close(&mut self) {}
+    /// 창이 뜰 자리만 잠깐 본다
+    fn guess(&mut self, gr: &mut grab::Grab, h: Hwnd, size: (i64, i64)) -> bool {
+        false
+    }
+    /// 화면 전체에서 찾는다
+    fn search(&mut self, g: &Rgb) -> bool {
+        false
+    }
+    /// 창이 떠 있는 동안 한 장씩
+    fn step(&mut self, gr: &mut grab::Grab, h: Hwnd, s: f64, size: (i64, i64), w: u32, hub: &Hub) {}
+}
+
+impl Extra for () {}
+
 /// 웹에서 등록할 캐릭터를 정하지 않았을 때 게임 화면에 크게 띄우는 말 (2026-12-26 사용자)
 const ASK: &str = "먼저 몇 번 캐릭터에 등록하는지 웹에서 설정해주세요";
 const ASK_MODULE: &str = "먼저 몇 번 캐릭터에 등록하는지 모험냥이 모듈에서 설정해주세요";
+const ASK_WINDOW: &str = "먼저 몇 번 캐릭터에 등록하는지 모험냥이 스캐너 창에서 설정해주세요";
+
+fn ask_text(hub: &Hub) -> &'static str {
+    match (hub.is_module(), hub.prog()) {
+        (false, _) => ASK,
+        (true, "모듈") => ASK_MODULE,
+        _ => ASK_WINDOW,
+    }
+}
 
 /// c = 게임 화면 (화면 좌표). 목록을 읽는 칸을 피해 위쪽 가운데에
-fn ask_panel(c: (i32, i32, i32, i32), s: f64, say: &str) -> guide::Panel {
+pub fn ask_panel(c: (i32, i32, i32, i32), s: f64, say: &str) -> guide::Panel {
     let mut p = guide::Panel { side: guide::Side::Center, x: (c.0 + c.2) / 2, y: c.1 + ((c.3 - c.1) as f64 * 0.06).round() as i32, scale: s, ..Default::default() };
     p.text(guide::Mark::Warn, say);
     p
@@ -292,7 +323,13 @@ fn reader(hub: Arc<Hub>, rd: Arc<Mutex<Reader>>, rx: Receiver<Shot>) {
 }
 
 /// 화면 받기: 고른 줄이나 설명문이 바뀐 그림만 읽는 쪽으로 보낸다. find = 지금 읽어도 되는 게임 창들
+#[allow(dead_code)] // 모듈이 쓴다
 pub fn scan(hub: Arc<Hub>, find: impl Fn() -> Vec<Hwnd>) {
+    scan_with(hub, find, ())
+}
+
+/// scan 과 같고, more 의 창도 함께 읽는다
+pub fn scan_with(hub: Arc<Hub>, find: impl Fn() -> Vec<Hwnd>, mut more: impl Extra) {
     let rd = Arc::new(Mutex::new(Reader::new()));
     log(&format!("[켜짐] Ver {VERSION} · 도감 {}", rd.lock().unwrap().len()));
     let (tx, rx) = channel();
@@ -336,6 +373,7 @@ pub fn scan(hub: Arc<Hub>, find: impl Fn() -> Vec<Hwnd>) {
             spot = None;
             atlas.close();
             cats.close();
+            more.close();
             guide::warn(None);
             say(if wins.is_empty() { "none" } else { "back" }, false);
             std::thread::sleep(Duration::from_millis(200));
@@ -343,7 +381,7 @@ pub fn scan(hub: Arc<Hub>, find: impl Fn() -> Vec<Hwnd>) {
         }
         let w = known.iter().position(|h| *h == fg).map_or(1, |i| i as u32 + 1);
         let s = capture::dpi_scale(fg);
-        guide::warn(hub.unset(w).then(|| ask_panel(capture::client_rect_screen(fg), s, if hub.is_module() { ASK_MODULE } else { ASK })));
+        guide::warn(hub.unset(w).then(|| ask_panel(capture::client_rect_screen(fg), s, ask_text(&hub))));
         let (cw, ch) = capture::client_size(fg);
         let size = ((cw as f64 / s).round() as i64, (ch as f64 / s).round() as i64);
         if spot.as_ref().is_some_and(|p| p.h != fg || p.size != size) {
@@ -354,6 +392,12 @@ pub fn scan(hub: Arc<Hub>, find: impl Fn() -> Vec<Hwnd>) {
             if atlas.on() {
                 atlas.step(&mut gr, fg, s, size, w, &hub);
                 std::thread::sleep(Duration::from_secs_f64(1.0 / FPS).saturating_sub(t0.elapsed()));
+                continue;
+            }
+            // 메모리얼 앨범
+            if more.on() {
+                more.step(&mut gr, fg, s, size, w, &hub);
+                std::thread::sleep(Duration::from_millis(16).saturating_sub(t0.elapsed()));
                 continue;
             }
             // 발견물 분류 화면
@@ -371,6 +415,10 @@ pub fn scan(hub: Arc<Hub>, find: impl Fn() -> Vec<Hwnd>) {
             }
             if atlas.guess(&mut gr, fg, size) {
                 say("map", false);
+                continue;
+            }
+            if more.guess(&mut gr, fg, size) {
+                say("memo", false);
                 continue;
             }
             // 목록이 뜰 자리를 1초에 30번 보고, 거기 없으면 전체를 1초에 한 번 찾는다
@@ -407,6 +455,10 @@ pub fn scan(hub: Arc<Hub>, find: impl Fn() -> Vec<Hwnd>) {
             };
             if atlas.search(&g) {
                 say("map", false);
+                continue;
+            }
+            if more.search(&g) {
+                say("memo", false);
                 continue;
             }
             let mut rd = rd.lock().unwrap();

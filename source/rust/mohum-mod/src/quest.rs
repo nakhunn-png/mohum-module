@@ -8,7 +8,7 @@ mod head;
 #[path = "../../mohum-quest/src/map.rs"]
 mod map;
 #[path = "../../mohum-quest/src/net.rs"]
-mod net;
+pub mod net;
 #[path = "../../mohum-quest/src/panel.rs"]
 pub mod panel;
 #[path = "../../mohum-quest/src/read.rs"]

@@ -40,8 +40,17 @@ fn moved(a: Option<f64>, b: Option<f64>) -> bool {
     }
 }
 
+/// 도시 표. 스캐너 exe 는 크기를 줄이려고 눌러 담은 것을 푼다 (mohum-scan/build.rs)
+#[allow(unexpected_cfgs)]
+fn table() -> &'static str {
+    #[cfg(packed)]
+    return crate::pack::cities();
+    #[cfg(not(packed))]
+    include_str!("../../../web/data/cities.json")
+}
+
 fn city_names() -> Vec<String> {
-    let v: serde_json::Value = serde_json::from_str(include_str!("../../../web/data/cities.json")).expect("도시 목록");
+    let v: serde_json::Value = serde_json::from_str(table()).expect("도시 목록");
     v["cities"].as_array().expect("도시 목록").iter().filter_map(|c| c["name"].as_str().map(String::from)).collect()
 }
 

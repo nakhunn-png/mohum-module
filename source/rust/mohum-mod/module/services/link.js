@@ -23,7 +23,7 @@ const closed = () => {
   paused = false;
   push();
   void scanOff();
-  void notifications.show({ title: '발견물/아틀라스 스캐너를 껐어요', body: '모험냥이 창을 닫으면 꺼져요. 퀘스트 스캐너와 네비는 그대로예요.', level: 'info', presentation: 'banner', durationMs: 5000 }).catch(() => {});
+  void notifications.show({ title: '고속 스캔을 껐어요', body: '모험냥이 창을 닫으면 꺼져요. 퀘스트와 네비는 그대로예요.', level: 'info', presentation: 'banner', durationMs: 5000 }).catch(() => {});
 };
 const bye = () => { if (sw.off || sw.scanOff) return; const t = Date.now(); clearTimeout(wait); need = no + 1; pause(true); ask(); wait = setTimeout(() => { if (seen <= t) closed(); }, 1000); };
 const beat = setInterval(() => {
@@ -62,7 +62,7 @@ try {
     seen = Date.now() + 1;
     pause(false);
     if (payload?.kind === 'hello') tell({});
-    else if (['open', 'rescan', 'pick'].includes(payload?.kind)) void handle?.send(payload).catch(() => {});
+    else if (['open', 'rescan', 'pick', 'nav', 'nav-take'].includes(payload?.kind)) void handle?.send(payload).catch(() => {});
   }));
 } catch { /* 아래에서 시작은 한다 */ }
 

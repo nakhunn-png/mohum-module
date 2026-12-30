@@ -1,7 +1,7 @@
 //! 모험웹과 이 PC 안에서 잇기: 127.0.0.1 의 GET /found (SSE) · POST /sync (모듈) · /quit · /next?w=창번호 · /who?w=등록한 창 번호들. 받는 쪽은 mohum/app.js 의 스캐너 부분.
 //! 인터넷에는 아무것도 올리지 않는다. 모험웹 주소에서 온 요청만 받는다.
 use serde_json::json;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,6 +35,10 @@ struct State {
     asked: Option<u32>,
     /// 창마다 월드 아틀라스에서 (다 읽은 지역, 모든 지역)
     regions: HashMap<u32, (usize, usize)>,
+    /// 창마다 메모리얼 앨범에서 읽은 것: 앨범 번호 → 모은 물건의 열쇠 (memo.rs)
+    memo: HashMap<u32, BTreeMap<u32, BTreeSet<String>>>,
+    /// 창마다 (읽은 앨범 수, 다 모은 앨범 수)
+    albums: HashMap<u32, (usize, usize)>,
     /// 모듈: 모험웹에 등록할 것 (mohum-mod 의 book.rs 가 만든다)
     reg: serde_json::Value,
     open: bool,
@@ -64,16 +68,28 @@ pub struct Hub {
     on: AtomicBool,
     /// 모듈에서 스캐너만 꺼 두었다: 읽어 둔 것을 등록하도록 웹과는 이어 두고 상태만 off 로 알린다
     rest: AtomicBool,
+    /// 웹의 안내 글에 쓸 이름. 모듈이면 "모듈", 따로 뜨는 스캐너 창이면 "스캐너". 웹은 둘 다 캐릭터를 묻지 않는다
+    prog: &'static str,
 }
 
 impl Hub {
     pub fn new(sid: String, quit: impl Fn() + Send + Sync + 'static) -> Self {
-        Hub { m: Mutex::new(State { st: "none", ..Default::default() }), cv: Condvar::new(), sid, quit: Box::new(quit), module: false, sync: Box::new(|_| ()), on: AtomicBool::new(true), rest: AtomicBool::new(false) }
+        Hub { m: Mutex::new(State { st: "none", ..Default::default() }), cv: Condvar::new(), sid, quit: Box::new(quit), module: false, sync: Box::new(|_| ()), on: AtomicBool::new(true), rest: AtomicBool::new(false), prog: "모듈" }
     }
 
     #[allow(dead_code)] // 모듈만 쓴다
     pub fn for_module(self, sync: impl Fn(serde_json::Value) + Send + Sync + 'static) -> Self {
         Hub { module: true, sync: Box::new(sync), ..self }
+    }
+
+    /// 따로 뜨는 스캐너 창: 모듈처럼 캐릭터를 이쪽에서 정한다
+    #[allow(dead_code)]
+    pub fn named(self, prog: &'static str) -> Self {
+        Hub { prog, ..self }
+    }
+
+    pub fn prog(&self) -> &'static str {
+        self.prog
     }
 
     #[allow(dead_code)] // 모듈만 쓴다
@@ -97,13 +113,40 @@ impl Hub {
         g.regions.insert(w, n);
     }
 
+    /// 메모리얼 앨범에서 읽은 것. 읽는 사이에 다음 캐릭터로 넘어갔으면 버린다. n = (읽은 앨범 수, 다 모은 앨범 수)
+    #[allow(dead_code)]
+    pub fn memo(&self, w: u32, turn: u32, l: &[(u32, Vec<String>)], n: (usize, usize)) {
+        self.change(|s| {
+            if s.turn.get(&w).copied().unwrap_or(0) != turn {
+                return false;
+            }
+            s.w = w;
+            let mut new = s.albums.insert(w, n) != Some(n);
+            let m = s.memo.entry(w).or_default();
+            for (a, k) in l {
+                let e = m.entry(*a).or_default();
+                for k in k {
+                    new |= e.insert(k.clone());
+                }
+            }
+            new
+        });
+    }
+
+    /// 창마다 (차례, 메모리얼에서 읽은 것)
+    #[allow(dead_code)]
+    pub fn memos(&self) -> Vec<(u32, u32, BTreeMap<u32, BTreeSet<String>>)> {
+        let s = self.m.lock().unwrap();
+        s.memo.iter().map(|(w, m)| (*w, s.turn.get(w).copied().unwrap_or(0), m.clone())).collect()
+    }
+
     /// 모듈 패널에 보일 것
     #[allow(dead_code)]
     pub fn panel(&self) -> serde_json::Value {
         let s = self.m.lock().unwrap();
         let ask = s.asked.is_some_and(|w| !s.who.contains(&0) && !s.who.contains(&w));
         let (g, gn) = s.regions.get(&s.w).copied().unwrap_or((0, 0));
-        json!({ "st": s.st, "ask": ask, "r": s.seen.get(&s.w).map_or(0, |x| x.len()), "t": s.total.get(&s.w), "g": g, "gn": gn })
+        json!({ "st": s.st, "ask": ask, "r": s.seen.get(&s.w).map_or(0, |x| x.len()), "t": s.total.get(&s.w), "g": g, "gn": gn, "m": s.albums.get(&s.w).map_or(0, |a| a.0), "mf": s.albums.get(&s.w).map_or(0, |a| a.1) })
     }
 
     /// from 번째부터 읽은 (발견물, 창), 창마다 월드 아틀라스 (창, 차례, 값)
@@ -177,7 +220,7 @@ impl Hub {
         })
     }
 
-    /// 지금 상태 (none 게임 없음 / back 뒤에 있음 / shot 화면이 까맣다 / look 목록이 안 보임 / cats 분류 화면 / map 세계지도(월드 아틀라스) / row 고른 줄 없음 / read 읽는 중). 바뀌면 true
+    /// 지금 상태 (none 게임 없음 / back 뒤에 있음 / shot 화면이 까맣다 / look 목록이 안 보임 / cats 분류 화면 / map 세계지도(월드 아틀라스) / memo 메모리얼 앨범 / row 고른 줄 없음 / read 읽는 중). 바뀌면 true
     pub fn status(&self, st: &'static str, open: bool) -> bool {
         self.change(|s| {
             let c = s.st != st || s.open != open;
@@ -192,6 +235,8 @@ impl Hub {
         self.change(|s| {
             s.cats.retain(|k, _| k.0 != w);
             s.twins.retain(|k, _| k.0 != w);
+            s.memo.remove(&w);
+            s.albums.remove(&w);
             s.seen.remove(&w).is_some() | s.total.remove(&w).is_some()
         });
     }
@@ -223,7 +268,7 @@ impl Hub {
     /// 다른 창은 정했으면, 이 창에서는 발견물이나 세계지도를 열었을 때만 (여러 클라)
     pub fn unset(&self, w: u32) -> bool {
         let mut g = self.m.lock().unwrap();
-        let reading = g.open || matches!(g.st, "cats" | "map" | "row");
+        let reading = g.open || matches!(g.st, "cats" | "map" | "row" | "memo");
         let ask = !g.who.contains(&0) && !g.who.contains(&w) && (g.who.is_empty() && !self.module || reading);
         if ask {
             g.asked = Some(w);
@@ -313,6 +358,7 @@ impl Hub {
         });
         if self.module {
             o["app"] = json!("모듈");
+            o["prog"] = json!(self.prog);
             o["reg"] = s.reg.clone();
             if self.rest.load(Ordering::SeqCst) {
                 (o["st"], o["open"]) = (json!("off"), json!(false));
@@ -351,7 +397,7 @@ fn handle(mut s: TcpStream, hub: &Hub) -> std::io::Result<()> {
             if k.trim().eq_ignore_ascii_case("origin") {
                 origin = v.trim().to_string();
             } else if k.trim().eq_ignore_ascii_case("content-length") {
-                len = v.trim().parse().unwrap_or(0).min(65_536);
+                len = v.trim().parse().unwrap_or(0).min(1_048_576);
             }
         }
     }

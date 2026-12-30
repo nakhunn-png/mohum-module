@@ -207,10 +207,19 @@ fn tpl(f: &mut Gulim, t: &str, e: i32) -> Option<Gray> {
     })
 }
 
+/// 번호·분류·이름 표. 스캐너 exe 는 크기를 줄이려고 눌러 담은 것을 푼다 (mohum-scan/build.rs)
+#[allow(unexpected_cfgs)]
+fn table() -> &'static str {
+    #[cfg(packed)]
+    return crate::pack::disc();
+    #[cfg(not(packed))]
+    include_str!("disc.tsv")
+}
+
 impl Reader {
     pub fn new() -> Self {
         let (mut cat, mut title, mut ids) = (HashMap::new(), HashMap::new(), HashMap::<String, BTreeSet<u32>>::new());
-        for l in include_str!("disc.tsv").lines() {
+        for l in table().lines() {
             let mut f = l.trim_end_matches('\r').split('\t');
             let (Some(Ok(id)), Some(c), Some(n)) = (f.next().map(str::parse::<u32>), f.next(), f.next()) else { continue };
             cat.insert(id, c);

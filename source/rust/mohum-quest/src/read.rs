@@ -22,13 +22,16 @@ pub struct Quest {
     /// 모험웹 상세 창의 「선행」·「후행」 줄이 있나
     pub pre: bool,
     pub post: bool,
+    /// 발견물이 있나 (모험웹의 「발견물 없음」과 같은 기준)
+    pub disc: bool,
 }
 
-/// 고른 퀘스트의 선행·후행과 도착지. 이름이 같은 퀘스트끼리 서로 다르면 None
+/// 고른 퀘스트의 선행·후행, 발견물과 도착지. 이름이 같은 퀘스트끼리 서로 다르면 None
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Info {
     pub pre: Option<bool>,
     pub post: Option<bool>,
+    pub disc: Option<bool>,
     pub to: Option<&'static str>,
 }
 
@@ -147,13 +150,22 @@ fn margin(m: &Mask) -> Mask {
     Mask { w, h, data }
 }
 
+/// 퀘스트 표. 스캐너 exe 는 크기를 줄이려고 눌러 담은 것을 푼다 (mohum-scan/build.rs)
+#[allow(unexpected_cfgs)]
+fn table() -> &'static str {
+    #[cfg(packed)]
+    return crate::pack::quest();
+    #[cfg(not(packed))]
+    include_str!("quest.tsv")
+}
+
 impl Reader {
     pub fn new() -> Self {
         let mut quests = vec![];
-        for l in include_str!("quest.tsv").lines() {
+        for l in table().lines() {
             let f: Vec<&'static str> = l.trim_end_matches('\r').split('\t').collect();
             if let [id, name, at, calc, to, link] = f[..] {
-                quests.push(Quest { id, name, at: at.split(',').filter(|s| !s.is_empty()).collect(), calc, to, pre: link.contains('p'), post: link.contains('n') });
+                quests.push(Quest { id, name, at: at.split(',').filter(|s| !s.is_empty()).collect(), calc, to, pre: link.contains('p'), post: link.contains('n'), disc: link.contains('v') });
             }
         }
         let mut ids: HashMap<String, Vec<usize>> = HashMap::new();
@@ -290,7 +302,7 @@ impl Reader {
         }
         // '간디아 → 간디아 서쪽 → 크레타섬 내륙' 의 마지막이 도착지
         let end = |q: &&Quest| q.to.rsplit(" → ").next().unwrap_or_default();
-        (!l.is_empty()).then(|| Info { pre: one(l.iter().map(|q| q.pre)), post: one(l.iter().map(|q| q.post)), to: one(l.iter().map(end)).filter(|t| !t.is_empty()) })
+        (!l.is_empty()).then(|| Info { pre: one(l.iter().map(|q| q.pre)), post: one(l.iter().map(|q| q.post)), disc: one(l.iter().map(|q| q.disc)), to: one(l.iter().map(end)).filter(|t| !t.is_empty()) })
     }
 }
 

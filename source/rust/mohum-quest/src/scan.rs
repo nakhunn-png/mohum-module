@@ -456,7 +456,7 @@ mod tests {
         w.step(&q, 0.2);
         let v = w.view();
         println!("{:?}", v.lines());
-        assert!(w.s.show && v.plain && v.lines().len() == 3 && v.info == w.rd.info("공작 목장 계획", Some("마르세이유 모험가조합")) && v.info.is_some());
+        assert!(w.s.show && v.plain && v.lines().len() == 4 && v.info == w.rd.info("공작 목장 계획", Some("마르세이유 모험가조합")) && v.info.is_some());
         assert!(w.book.lines.is_empty());
         w.step(&on(include_bytes!("../tests/limit.png")), 0.3);
         w.step(&on(include_bytes!("../tests/limit.png")), 0.4);

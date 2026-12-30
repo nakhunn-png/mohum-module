@@ -27,7 +27,7 @@ pub struct View {
     pub quests: Vec<(usize, String)>,
     /// 못 읽었거나 적지 않을 때의 까닭
     pub note: String,
-    /// 고른 퀘스트의 선행·후행·도착지 (모듈만)
+    /// 고른 퀘스트의 선행·후행·발견물·도착지 (모듈과 통합 스캐너)
     pub info: Option<Info>,
     /// 목적지별 알선으로 연 창이 아님: 위의 info 만 보인다 (2026-12-28 사용자)
     pub plain: bool,
@@ -57,7 +57,7 @@ impl View {
                 Some(false) => (format!("{n} : 없음"), 12.0, DIM),
                 None => (format!("{n} : 확인 안 됨"), 12.0, DIM),
             };
-            [yes("선행", i.pre), yes("후행", i.post), (format!("도착지 : {}", i.to.unwrap_or("확인 안 됨")), 12.0, FG)]
+            [yes("선행", i.pre), yes("후행", i.post), yes("발견물", i.disc), (format!("도착지 : {}", i.to.unwrap_or("확인 안 됨")), 12.0, FG)]
         });
         let mut v = if self.lost { vec![("목적지가 인식되지 않았습니다.".into(), 14.0, RED)] } else if self.plain { vec![] } else { vec![
             (format!("목적지 : {}", self.dest.unwrap_or("아직 없음")), 14.0, if self.dest.is_some() { GOLD } else { DIM }),
@@ -204,9 +204,9 @@ mod tests {
             View::default(),
             View { dest: Some("동아프리카"), ..Default::default() },
             View { dest: Some("동아프리카"), quests: vec![(1, "공작 목장 계획".into()), (2, "귀한 공예기법".into()), (6, "이슬람의 영웅".into())], note: "7번 이름을 못 읽었어요".into(), ..Default::default() },
-            View { info: Some(Info { pre: Some(true), post: Some(false), to: Some("크레타섬 내륙") }), plain: true, ..Default::default() },
-            View { info: Some(Info { pre: Some(true), post: Some(false), to: Some("마야 저지대") }), lost: true, ..Default::default() },
-            View { dest: Some("동아프리카"), quests: vec![(6, "공작 목장 계획".into())], info: Some(Info { pre: Some(false), post: Some(true), to: Some("캘리컷") }), ..Default::default() },
+            View { info: Some(Info { pre: Some(true), post: Some(false), disc: Some(true), to: Some("크레타섬 내륙") }), plain: true, ..Default::default() },
+            View { info: Some(Info { pre: Some(true), post: Some(false), disc: None, to: Some("마야 저지대") }), lost: true, ..Default::default() },
+            View { dest: Some("동아프리카"), quests: vec![(6, "공작 목장 계획".into())], info: Some(Info { pre: Some(false), post: Some(true), disc: Some(false), to: Some("캘리컷") }), ..Default::default() },
         ];
         for (i, view) in all.into_iter().enumerate() {
             let s = Show { view, scale: 1.0, ..Default::default() };

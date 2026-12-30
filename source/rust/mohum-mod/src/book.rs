@@ -3,7 +3,7 @@
 //! 그래서 읽을 때 웹이 닫혀 있어도, 그 사이에 Navigator 를 껐다 켜도 등록된다.
 use crate::link::Hub;
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -21,6 +21,21 @@ struct Char {
     /// 그중 웹에 아직 등록하지 않은 것
     pv: BTreeSet<u32>,
     pa: Vec<u8>,
+    /// 메모리얼: 앨범 번호 → 모은 물건의 열쇠와, 그중 웹에 아직 등록하지 않은 것 (모험웹 me().mm 과 같은 열쇠)
+    m: Memo,
+    pm: Memo,
+}
+
+type Memo = BTreeMap<u32, BTreeSet<String>>;
+
+fn memo_of(v: &Value) -> Memo {
+    v.as_object().into_iter().flatten().take(1000).filter_map(|(k, l)| {
+        Some((k.parse().ok()?, l.as_array()?.iter().take(100).filter_map(|x| x.as_str()).map(String::from).collect()))
+    }).collect()
+}
+
+fn memo_json(m: &Memo) -> Value {
+    Value::Object(m.iter().map(|(k, l)| (k.to_string(), json!(l))).collect())
 }
 
 /// 등록할 캐릭터, 발견물을 함께 등록할 캐릭터들
@@ -40,6 +55,8 @@ struct State {
     /// hub 의 found 를 어디까지 봤나, 창마다 본 월드 아틀라스 (차례, 값)
     from: usize,
     wa: HashMap<u32, (u32, String)>,
+    /// 창마다 본 메모리얼 (차례, 값)
+    wm: HashMap<u32, (u32, Memo)>,
     /// 모험웹과 한 번이라도 이어졌나. 처음에는 패널의 단추로 열어야 브라우저가 자리를 기억한다
     met: bool,
     /// 고른 때와 바뀐 횟수
@@ -146,6 +163,22 @@ impl State {
                 }
             }
         }
+        for (w, turn, v) in hub.memos() {
+            if self.wm.get(&w).is_some_and(|o| o.0 == turn && o.1 == v) {
+                continue;
+            }
+            let Some((i, _)) = self.own(w) else { continue };
+            // 못 모은 것으로 되돌리지 않는다: 더하기만
+            for (a, l) in &v {
+                for k in l {
+                    if self.c[i].m.entry(*a).or_default().insert(k.clone()) {
+                        self.c[i].pm.entry(*a).or_default().insert(k.clone());
+                        new = true;
+                    }
+                }
+            }
+            self.wm.insert(w, (turn, v));
+        }
         self.seq += new as u64;
         self.dirty |= new;
     }
@@ -155,10 +188,13 @@ impl State {
         let (w, asked) = hub.now();
         hub.who(self.who.keys().copied().collect());
         let now = self.who.get(&w).or(self.who.get(&0));
-        let c: serde_json::Map<_, _> = self.c.iter().enumerate().filter(|(_, c)| c.named || !c.pv.is_empty() || !c.pa.is_empty()).map(|(i, c)| {
+        let c: serde_json::Map<_, _> = self.c.iter().enumerate().filter(|(_, c)| c.named || !c.pv.is_empty() || !c.pa.is_empty() || !c.pm.is_empty()).map(|(i, c)| {
             let mut o = json!({ "v": hex(&c.pv), "a": text(&c.pa) });
             if c.named {
                 o["n"] = json!(c.name);
+            }
+            if !c.pm.is_empty() {
+                o["m"] = memo_json(&c.pm);
             }
             (i.to_string(), o)
         }).collect();
@@ -168,11 +204,15 @@ impl State {
         let t = open.unwrap_or(if self.who.contains_key(&w) { w } else { 0 });
         let who = self.who.get(&t).unwrap_or(&self.last);
         let ch = &self.c[who.0];
-        let left: usize = self.c.iter().map(|c| c.pv.len() + c.pa.iter().filter(|c| **c != b'.').count()).sum();
+        let left: usize = self.c.iter().map(|c| c.pv.len() + c.pa.iter().filter(|c| **c != b'.').count() + c.pm.values().map(|l| l.len()).sum::<usize>()).sum();
+        let mut dex = json!({ "v": hex(&ch.v), "a": text(&ch.a) });
+        if !ch.m.is_empty() {
+            dex["m"] = memo_json(&ch.m);
+        }
         json!({
             "kind": "book", "names": self.c.iter().map(|c| &c.name).collect::<Vec<_>>(), "lk": self.lk,
             "w": t, "need": open.is_some() || self.who.is_empty(), "ask": open.is_some(), "multi": open.is_some() && !self.who.is_empty(),
-            "i": who.0, "to": who.1, "left": left, "met": self.met, "dex": { "v": hex(&ch.v), "a": text(&ch.a) },
+            "i": who.0, "to": who.1, "left": left, "met": self.met, "dex": dex,
         })
     }
 }
@@ -184,7 +224,7 @@ impl Book {
         for (i, c) in s.c.iter_mut().enumerate() {
             let o = &v["c"][i];
             let name = clip(o["n"].as_str().unwrap_or(""));
-            *c = Char { name: if name.is_empty() { format!("{}번 캐릭", i + 1) } else { name }, named: o["named"] == true, v: unhex(&o["v"]), a: marks(&o["a"]), pv: unhex(&o["pv"]), pa: marks(&o["pa"]) };
+            *c = Char { name: if name.is_empty() { format!("{}번 캐릭", i + 1) } else { name }, named: o["named"] == true, v: unhex(&o["v"]), a: marks(&o["a"]), pv: unhex(&o["pv"]), pa: marks(&o["pa"]), m: memo_of(&o["m"]), pm: memo_of(&o["pm"]) };
             s.lk[i] = v["lk"][i] == true;
         }
         s.last = who_of(&v["last"]);
@@ -196,7 +236,7 @@ impl Book {
     pub fn save(&self) {
         let mut s = self.m.lock().unwrap();
         (s.dirty, s.saved) = (false, Some(Instant::now()));
-        let c: Vec<_> = s.c.iter().map(|c| json!({ "n": c.name, "named": c.named, "v": hex(&c.v), "a": text(&c.a), "pv": hex(&c.pv), "pa": text(&c.pa) })).collect();
+        let c: Vec<_> = s.c.iter().map(|c| json!({ "n": c.name, "named": c.named, "v": hex(&c.v), "a": text(&c.a), "pv": hex(&c.pv), "pa": text(&c.pa), "m": memo_json(&c.m), "pm": memo_json(&c.pm) })).collect();
         let t = self.file.with_extension("tmp");
         let r = std::fs::write(&t, json!({ "c": c, "met": s.met, "lk": s.lk, "last": { "i": s.last.0, "to": s.last.1 } }).to_string()).and_then(|_| std::fs::rename(&t, &self.file));
         if let Err(e) = r {
@@ -243,7 +283,8 @@ impl Book {
         s.dirty = true;
     }
 
-    /// 모험웹이 알려 온 지금 도감: {seq, lk: [..], c: [{n, v, a}]}. seq 가 지금 것이면 줄 것을 모두 받아 저장한 것이다
+    /// 모험웹이 알려 온 지금 도감: {seq, lk: [..], c: [{n, v, a, mm}]}. seq 가 지금 것이면 줄 것을 모두 받아 저장한 것이다.
+    /// mm(메모리얼)을 모르는 예전 웹이면 메모리얼은 아직 등록하지 않은 것으로 남긴다
     pub fn sync(&self, d: &Value) {
         let mut s = self.m.lock().unwrap();
         let all = d["seq"].as_str() == Some(&s.seq.to_string());
@@ -254,6 +295,15 @@ impl Book {
                 c.pv.clear();
                 c.pa.clear();
                 c.named = false;
+                if o["mm"].is_object() {
+                    c.pm.clear();
+                }
+            }
+            if o["mm"].is_object() {
+                c.m = memo_of(&o["mm"]);
+                for (a, l) in &c.pm {
+                    c.m.entry(*a).or_default().extend(l.iter().cloned());
+                }
             }
             let n = clip(o["n"].as_str().unwrap_or(""));
             if !c.named && !n.is_empty() {

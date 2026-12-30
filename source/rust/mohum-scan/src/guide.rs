@@ -103,9 +103,9 @@ impl Panel {
     }
 }
 
-/// 왼쪽, 오른쪽, 테두리, 경고
-static NOW: Mutex<[Option<Panel>; 4]> = Mutex::new([None, None, None, None]);
-static WINS: [AtomicIsize; 4] = [const { AtomicIsize::new(0) }; 4];
+/// 왼쪽, 오른쪽, 테두리, 경고, 알림
+static NOW: Mutex<[Option<Panel>; 5]> = Mutex::new([None, None, None, None, None]);
+static WINS: [AtomicIsize; 5] = [const { AtomicIsize::new(0) }; 5];
 
 fn seg(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     let (d, q) = ((b.0 - a.0, b.1 - a.1), (p.0 - a.0, p.1 - a.1));
@@ -244,17 +244,27 @@ pub fn set(s: [Option<Panel>; 3]) {
 
 /// 게임 화면 위쪽 가운데의 크고 빨간 경고 (2026-12-26 사용자). 다른 안내와 따로 뜬다
 pub fn warn(s: Option<Panel>) {
+    put(3, s);
+}
+
+/// 고속 스캔이 저절로 꺼졌다는 알림. 읽기가 멈춘 뒤에도 남아 있어야 해서 따로 뜬다
+#[allow(dead_code)]
+pub fn notice(s: Option<Panel>) {
+    put(4, s);
+}
+
+fn put(k: usize, s: Option<Panel>) {
     let mut g = NOW.lock().unwrap();
-    if g[3] != s {
-        g[3] = s;
+    if g[k] != s {
+        g[k] = s;
         drop(g);
-        let _ = unsafe { PostMessageW(capture::hwnd(WINS[3].load(Ordering::SeqCst)), WM_SHOW, WPARAM(0), LPARAM(0)) };
+        let _ = unsafe { PostMessageW(capture::hwnd(WINS[k].load(Ordering::SeqCst)), WM_SHOW, WPARAM(0), LPARAM(0)) };
     }
 }
 
 /// 테두리만 숨긴다
 pub fn unframe() {
-    let [a, b, c, _] = NOW.lock().unwrap().clone();
+    let [a, b, c, ..] = NOW.lock().unwrap().clone();
     let mut s = [a, b, c];
     if s[2].take().is_some() {
         set(s);

@@ -16,12 +16,12 @@ const paint = () => {
   $('pick').hidden = !open;
   if (!open) return;
   const o = open;
-  $('pkS').textContent = !o.need ? '등록할 캐릭터 바꾸기' : o.multi ? '다른 게임 창에서 읽었어요' : '스캐너가 켜졌어요';
+  $('pkS').textContent = !o.need ? '등록할 캐릭터 바꾸기' : o.multi ? '다른 게임 창에서 읽었어요' : '고속 스캔이 켜졌어요';
   $('pkC').replaceChildren(...o.n.map((n, k) => mk(n || `${k + 1}번 캐릭`, k === o.i, k, () => { o.i = k; o.to = links(k); paint(); })));
   if ($('pkN').value !== o.n[o.i]) $('pkN').value = o.n[o.i];
   $('pkL').textContent = links(o.i).length ? '링크된 캐릭터에도 발견물을 같이 등록할까요?' : '다른 캐릭터에도 발견물을 같이 등록할까요?';
   $('pkO').replaceChildren(...o.n.flatMap((n, k) => (k === o.i ? [] : [mk(n || `${k + 1}번 캐릭`, o.to.includes(k), k, () => { o.to = o.to.includes(k) ? o.to.filter((x) => x !== k) : [...o.to, k].sort(); paint(); })])));
-  $('pkH').textContent = !o.need && o.i !== book.i ? '바꾼 뒤에는 게임의 목록과 세계지도를 다시 읽어 주세요.' : '';
+  $('pkH').textContent = !o.need && o.i !== book.i ? '바꾼 뒤에는 게임의 목록, 세계지도, 메모리얼을 다시 읽어 주세요.' : '';
   $('pkX').textContent = o.need ? '나중에' : '그대로 두기';
   $('pkY').textContent = o.to.length ? `${o.to.length + 1}개 캐릭터에 등록` : '등록하기';
 };
