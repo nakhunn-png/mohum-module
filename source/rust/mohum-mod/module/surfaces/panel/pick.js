@@ -2,7 +2,8 @@
 const $ = (id) => document.getElementById(id), COLOR = ['#ffd257', '#5fe0ff', '#ff8fc8', '#9dee7a'];
 let book = null, open = null, later = false, asked = false; // open = { w, i, to, n: 고친 이름들, need, multi }
 const links = (i) => (book.lk[i] ? book.lk.flatMap((x, k) => (x && k !== i ? [k] : [])) : []);
-const fill = () => { const b = book, l = links(b.i); return { w: b.w, i: b.i, to: b.need && l.length ? l : [...b.to], n: [...b.names], need: b.need, multi: b.multi }; };
+// 새로 물을 때는 고른 캐릭터에만 등록하는 것이 기본이다 (2026-12-31 사용자)
+const fill = () => { const b = book; return { w: b.w, i: b.i, to: b.need ? [] : [...b.to], n: [...b.names], need: b.need, multi: b.multi }; };
 const mk = (text, on, k, f) => {
   const e = document.createElement('button');
   e.type = 'button';
@@ -17,7 +18,7 @@ const paint = () => {
   if (!open) return;
   const o = open;
   $('pkS').textContent = !o.need ? '등록할 캐릭터 바꾸기' : o.multi ? '다른 게임 창에서 읽었어요' : '고속 스캔이 켜졌어요';
-  $('pkC').replaceChildren(...o.n.map((n, k) => mk(n || `${k + 1}번 캐릭`, k === o.i, k, () => { o.i = k; o.to = links(k); paint(); })));
+  $('pkC').replaceChildren(...o.n.map((n, k) => mk(n || `${k + 1}번 캐릭`, k === o.i, k, () => { o.i = k; o.to = []; paint(); })));
   if ($('pkN').value !== o.n[o.i]) $('pkN').value = o.n[o.i];
   $('pkL').textContent = links(o.i).length ? '링크된 캐릭터에도 발견물을 같이 등록할까요?' : '다른 캐릭터에도 발견물을 같이 등록할까요?';
   $('pkO').replaceChildren(...o.n.flatMap((n, k) => (k === o.i ? [] : [mk(n || `${k + 1}번 캐릭`, o.to.includes(k), k, () => { o.to = o.to.includes(k) ? o.to.filter((x) => x !== k) : [...o.to, k].sort(); paint(); })])));

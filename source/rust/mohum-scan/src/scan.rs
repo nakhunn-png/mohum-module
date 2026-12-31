@@ -195,8 +195,9 @@ impl Extra for () {}
 
 /// 웹에서 등록할 캐릭터를 정하지 않았을 때 게임 화면에 크게 띄우는 말 (2026-12-26 사용자)
 const ASK: &str = "먼저 몇 번 캐릭터에 등록하는지 웹에서 설정해주세요";
-const ASK_MODULE: &str = "먼저 몇 번 캐릭터에 등록하는지 모험냥이 모듈에서 설정해주세요";
-const ASK_WINDOW: &str = "먼저 몇 번 캐릭터에 등록하는지 모험냥이 스캐너 창에서 설정해주세요";
+// 「등록하기」를 눌러야 한다는 것을 게임 화면에서도 알린다 (2026-12-31 사용자)
+const ASK_MODULE: &str = "먼저 몇 번 캐릭터에 등록하는지 모험냥이 모듈에서 설정해주세요\n「등록하기」를 눌러야 발견물이 스캔돼요";
+const ASK_WINDOW: &str = "먼저 몇 번 캐릭터에 등록하는지 모험냥이 스캐너 창에서 설정해주세요\n「등록하기」를 눌러야 발견물이 스캔돼요";
 
 fn ask_text(hub: &Hub) -> &'static str {
     match (hub.is_module(), hub.prog()) {
@@ -209,7 +210,7 @@ fn ask_text(hub: &Hub) -> &'static str {
 /// c = 게임 화면 (화면 좌표). 목록을 읽는 칸을 피해 위쪽 가운데에
 pub fn ask_panel(c: (i32, i32, i32, i32), s: f64, say: &str) -> guide::Panel {
     let mut p = guide::Panel { side: guide::Side::Center, x: (c.0 + c.2) / 2, y: c.1 + ((c.3 - c.1) as f64 * 0.06).round() as i32, scale: s, ..Default::default() };
-    p.text(guide::Mark::Warn, say);
+    say.lines().for_each(|l| p.text(guide::Mark::Warn, l));
     p
 }
 

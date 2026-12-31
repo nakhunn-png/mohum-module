@@ -35,6 +35,10 @@ const beat = setInterval(() => {
 }, 1000);
 const push = () => { void handle?.send({ kind: 'set', ...sw, scanOff: sw.scanOff || paused }).catch(() => {}); };
 
+// Navigator 를 켤 때마다 한 번 모험웹을 연다. 꺼 둔 채 시작했으면 처음 켤 때 (2026-12-31 사용자)
+let opened = false;
+const openOnce = () => { if (opened || sw.off || !handle) return; opened = true; void handle.send({ kind: 'open' }).catch(() => { opened = false; }); };
+
 const onEvent = (e) => {
   if (e.kind === 'state') {
     tell({ side: e.state, code: e.reason?.code ?? null });
@@ -55,6 +59,7 @@ try {
     sw = n;
     paused = false;
     push();
+    openOnce();
   }));
   stops.push(await messages.subscribe('cmd', ({ payload }) => {
     if (payload?.kind === 'bye') return bye();
@@ -69,6 +74,7 @@ try {
 try {
   handle = await sidecars.startResident('mohum', { input: sw }, onEvent);
   push();
+  openOnce();
 } catch (error) {
   tell({ side: 'stopped', code: error?.code ?? 'sdk.failed' });
 }
