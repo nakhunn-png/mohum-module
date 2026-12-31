@@ -263,6 +263,10 @@ fn main() {
             Some("target") => *ctl.wins.lock().unwrap() = windows_of(&l),
             Some("message") => match l["data"]["kind"].as_str() {
                 Some("set") => {
+                    // 패널에서 고속 스캔을 켰다: 읽기 전에 등록할 캐릭터부터 고른다 (2027-01-01 사용자)
+                    if l["data"]["ask"] == true {
+                        book.ask(&hub);
+                    }
                     ctl.set(&l["data"], &hub);
                     turn.set(ctl.nav.load(Ordering::SeqCst));
                 }
@@ -270,10 +274,6 @@ fn main() {
                 Some("nav-take") => turn.take(),
                 Some("pick") => book.pick(&hub, &l["data"]),
                 Some("open") => open_site(port, ctl.all.load(Ordering::SeqCst)),
-                Some("rescan") => {
-                    log("[재스캔] 월드 아틀라스를 처음부터 읽는다");
-                    hub.rescan();
-                }
                 _ => {}
             },
             Some("stop") => break,
@@ -298,16 +298,39 @@ mod module_tests {
         assert!(windows_of(&json!({"hud":null,"survey":null})).is_empty());
     }
 
-    /// 늘 켜져 있는 모듈은 읽을 때만 캐릭터를 묻고, 패널에는 정할 때까지 남는다
+    /// 무엇을 열었든 캐릭터를 정할 때까지 묻는다 (그동안 scan.rs 는 읽지 않는다)
     #[test]
-    fn asks_only_while_reading() {
+    fn asks_before_reading() {
         let h = link::Hub::new("t".into(), || {}).for_module(|_| ());
         h.status("look", false);
-        assert!(!h.unset(1) && h.panel()["ask"] == false);
-        h.status("cats", false);
-        assert!(h.unset(1));
-        h.status("back", false);
-        assert!(!h.unset(1) && h.panel()["ask"] == true);
+        assert!(h.panel()["ask"] == false && h.unset(1) && h.panel()["ask"] == true);
+        h.who([1].into());
+        assert!(!h.unset(1) && h.panel()["ask"] == false && h.unset(2));
+    }
+
+    /// 고속 스캔을 켤 때마다 다시 묻는다. 같은 캐릭터면 이어 가고, 다른 캐릭터면 처음부터 읽어 그쪽에 적는다
+    #[test]
+    fn asks_every_time_it_is_turned_on() {
+        let (b, h) = (book("again", true), link::Hub::new("t".into(), || {}).for_module(|_| ()));
+        b.pick(&h, &json!({ "w": 0, "i": 0, "to": [2] }));
+        h.add(1, 5);
+        assert!(b.step(&h)["need"] == false && !h.unset(1));
+        b.ask(&h);
+        assert!(h.unset(1)); // 다음 step 을 기다리지 않고 바로 멈춘다
+        let p = b.step(&h);
+        assert!(p["need"] == true && p["multi"] == false && p["i"] == 0, "{p}");
+        b.pick(&h, &json!({ "w": 1, "i": 0, "to": [] }));
+        assert!(b.step(&h)["need"] == false && h.count(1) == 1);
+        h.add(1, 6);
+        b.step(&h);
+        assert_eq!((&h.reg()["c"]["0"]["v"], &h.reg()["c"]["2"]["v"]), (&json!("06"), &json!("02"))); // 단독 등록
+        b.ask(&h);
+        b.pick(&h, &json!({ "w": 0, "i": 3 }));
+        assert!(h.count(1) == 0 && h.add(1, 5));
+        assert!(b.step(&h)["dex"]["v"] == "02" && h.reg()["c"]["0"]["v"] == "06");
+        b.ask(&h);
+        b.pick(&h, &json!({ "w": 1, "i": 3, "to": [1] })); // 함께 등록할 캐릭터를 더하면 다시 읽어야 한다
+        assert!(h.add(1, 5) && b.step(&h)["need"] == false && h.reg()["c"]["1"]["v"] == "02");
     }
 
     fn book(n: &str, new: bool) -> book::Book {

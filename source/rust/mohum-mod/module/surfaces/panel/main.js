@@ -31,7 +31,7 @@ const line = (s) => {
   if (!s.linked) return ['ask', '모험웹과 이어 줄 자리를 열지 못했어요. PC를 다시 켜 주세요'];
   if (!sw.scanOn) return ['wait', '고속 스캔은 읽을 때만 켜 주세요'];
   if (s.exe) return ['wait', '모험냥이 스캐너 프로그램이 켜져 있어 여기서는 쉬어요'];
-  if (now.book?.ask) return ['ask', '등록할 캐릭터를 골라 주세요'];
+  if (now.book?.need) return ['ask', '등록할 캐릭터를 골라 주세요'];
   return ST[s.scan.st] ?? ST.look;
 };
 
@@ -67,16 +67,14 @@ const draw = () => {
   const s = now.side === 'running' ? now.s : null, c = s?.scan, [cls, text] = line(s);
   $('now').className = `now ${cls}`;
   $('now').textContent = text;
-  const scan = sw.on && sw.scanOn && !s?.exe, nav = sw.on && sw.navOn;
+  const scan = sw.on && sw.scanOn && !s?.exe, nav = sw.on && sw.navOn, ask = scan && bk?.need;
   $('two').classList.toggle('rest', !scan);
   $('d').classList.toggle('at', scan && ['cats', 'row', 'read'].includes(c?.st));
   $('m').classList.toggle('at', scan && c?.st === 'map');
-  card($('d'), c?.r ?? 0, c?.t ?? 0, '개', bk?.ask ? '고르면 읽은 것을 바로 등록해요' : bk?.left ? '모험웹을 열면 등록돼요' : c?.t && c.r >= c.t ? '모두 읽었어요' : '계속 휠을 내려 주세요');
+  card($('d'), c?.r ?? 0, c?.t ?? 0, '개', ask ? '캐릭터를 고르면 읽기 시작해요' : bk?.left ? '모험웹을 열면 등록돼요' : c?.t && c.r >= c.t ? '모두 읽었어요' : '계속 휠을 내려 주세요');
   card($('m'), c?.g ?? 0, c?.gn ?? 0, '지역', bk?.left ? '모험웹을 열면 등록돼요' : c?.gn && c.g >= c.gn ? '모두 읽었어요' : '남은 지역은 게임 화면에 표시해 드려요');
-  $('a').classList.toggle('rest', !scan);
   $('a').classList.toggle('at', scan && c?.st === 'memo');
-  card($('a'), c?.m ?? 0, 0, '개 앨범 읽음', bk?.ask ? '고르면 바로 등록해요' : bk?.left ? '모험웹을 열면 등록돼요' : `다 모은 앨범 ${num(c?.mf ?? 0)}개`);
-  $('re').disabled = !scan || !c?.gn;
+  card($('a'), c?.m ?? 0, 0, '개 앨범', `다 모은 앨범 ${num(c?.mf ?? 0)}개${bk?.left ? '. 모험웹을 열면 등록돼요' : ''}`);
   $('go').disabled = !s;
   const quest = sw.on && sw.questOn && !s?.questExe, q = s?.quest;
   $('quest').classList.toggle('rest', !quest);
@@ -124,7 +122,6 @@ const cmd = (kind, more) => messages.publish('cmd', { kind, ...more }).catch(() 
 $('go').addEventListener('click', () => void cmd('open'));
 $('chg').addEventListener('click', () => { openPick(); draw(); });
 document.addEventListener('pick', (e) => { if (e.detail) void cmd('pick', e.detail); draw(); });
-$('re').addEventListener('click', () => void cmd('rescan'));
 $('again').addEventListener('click', () => void cmd('nav'));
 $('take').addEventListener('click', () => void cmd('nav-take'));
 // 창이 닫히면 스캐너를 끈다. 끄고 알리는 것은 service 가 한다 (services/link.js)

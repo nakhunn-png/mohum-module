@@ -60,7 +60,7 @@ pub struct Hub {
     cv: Condvar,
     sid: String,
     pub quit: Box<dyn Fn() + Send + Sync>,
-    /// Navigator 모듈이면 true: 늘 켜져 있으므로 발견물이나 세계지도를 열었을 때만 캐릭터를 묻는다
+    /// Navigator 모듈이나 스캐너 창이면 true: 캐릭터를 웹이 아니라 그 창에서 정한다
     module: bool,
     /// 모듈: 모험웹이 지금 도감을 알려 왔다
     sync: Box<dyn Fn(serde_json::Value) + Send + Sync>,
@@ -181,13 +181,6 @@ impl Hub {
         self.module
     }
 
-    /// 마지막으로 읽은 게임 창의 세계지도를 처음부터 다시 읽는다 (모듈 패널의 「세계지도 다시 읽기」)
-    #[allow(dead_code)]
-    pub fn rescan(&self) {
-        let w = self.m.lock().unwrap().w.max(1);
-        self.next_atlas(w);
-    }
-
     fn change(&self, f: impl FnOnce(&mut State) -> bool) -> bool {
         let mut g = self.m.lock().unwrap();
         let c = f(&mut g);
@@ -264,12 +257,21 @@ impl Hub {
         self.m.lock().unwrap().who = l;
     }
 
-    /// 이 창을 몇 번 캐릭터에 등록할지 웹에서 정해야 하나.
+    /// 등록할 캐릭터를 처음부터 다시 묻는다
+    #[allow(dead_code)]
+    pub fn ask(&self) {
+        let mut g = self.m.lock().unwrap();
+        g.who.clear();
+        g.asked = None;
+    }
+
+    /// 이 창을 몇 번 캐릭터에 등록할지 정해야 하나. 정하기 전에는 읽지 않는다 (scan.rs, 2027-01-01 사용자).
+    /// 모듈과 스캐너 창은 무엇을 열었든 바로 묻는다. 웹에서 정하던 때에는,
     /// 다른 창은 정했으면, 이 창에서는 발견물이나 세계지도를 열었을 때만 (여러 클라)
     pub fn unset(&self, w: u32) -> bool {
         let mut g = self.m.lock().unwrap();
         let reading = g.open || matches!(g.st, "cats" | "map" | "row" | "memo");
-        let ask = !g.who.contains(&0) && !g.who.contains(&w) && (g.who.is_empty() && !self.module || reading);
+        let ask = !g.who.contains(&0) && !g.who.contains(&w) && (g.who.is_empty() || self.module || reading);
         if ask {
             g.asked = Some(w);
         }

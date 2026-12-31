@@ -382,7 +382,18 @@ pub fn scan_with(hub: Arc<Hub>, find: impl Fn() -> Vec<Hwnd>, mut more: impl Ext
         }
         let w = known.iter().position(|h| *h == fg).map_or(1, |i| i as u32 + 1);
         let s = capture::dpi_scale(fg);
-        guide::warn(hub.unset(w).then(|| ask_panel(capture::client_rect_screen(fg), s, ask_text(&hub))));
+        // 등록할 캐릭터를 고르기 전에는 아무것도 읽지 않는다 (2027-01-01 사용자)
+        if hub.unset(w) {
+            spot = None;
+            atlas.close();
+            cats.close();
+            more.close();
+            say("look", false);
+            guide::warn(Some(ask_panel(capture::client_rect_screen(fg), s, ask_text(&hub))));
+            std::thread::sleep(Duration::from_millis(200));
+            continue;
+        }
+        guide::warn(None);
         let (cw, ch) = capture::client_size(fg);
         let size = ((cw as f64 / s).round() as i64, (ch as f64 / s).round() as i64);
         if spot.as_ref().is_some_and(|p| p.h != fg || p.size != size) {

@@ -34,7 +34,7 @@ const get = (port, p, origin = O, stream) => new Promise((ok) => { const q = htt
   const reg = JSON.parse((await get(sp, "/found", O, true)).split("data: ")[1]).reg; ok("고른 것을 웹에 알린다", reg.now?.i === 1 && reg.c[1]?.n === "시험이름" && !book().need, JSON.stringify(reg));
   ok("웹의 도감을 받는다", (await post(JSON.stringify({ seq: reg.seq, lk: [], c: [{ n: "하나", v: "", a: "" }, { n: "시험이름", v: "0a1", a: "012" }] }))) === 200); await sleep(500); ok("패널에 보인다", book().dex.v === "0a1" && book().dex.a === "012" && book().names[0] === "하나" && book().left === 0, JSON.stringify(book()));
   ok("이상한 도감은 받지 않는다", (await post("{")) === 400);
-  say({ t: "message", data: { kind: "rescan" } }); say({ t: "모르는 것" });
+  say({ t: "모르는 것" });
   await get(sp, "/quit"); await sleep(400);
   ok("웹에서 끄면 알린다", out.some((l) => l.data?.kind === "scan-off") && (await get(sp, "/found", O, true)).includes('"st":"off"') && code === null);
   const t = Date.now(); say({ t: "stop", reason: "owner-ended" }); p.stdin.end(); while (code === null && Date.now() - t < 3000) await sleep(20);

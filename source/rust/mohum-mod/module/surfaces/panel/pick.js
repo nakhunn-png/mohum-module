@@ -1,4 +1,4 @@
-// 등록할 캐릭터 고르기 (2026-12-27 사용자: 모험웹에 뜨던 창을 모듈로). 스캐너를 켜면 한 번 묻고, 고르지 않은 채 읽으면 다시 묻는다. 기록은 상주 프로그램(src/book.rs)이 한다
+// 등록할 캐릭터 고르기 (2026-12-27 사용자: 모험웹에 뜨던 창을 모듈로). 고속 스캔을 켤 때마다 묻고, 고르기 전에는 읽지 않는다 (2027-01-01 사용자). 기록은 상주 프로그램(src/book.rs)이 한다
 const $ = (id) => document.getElementById(id), COLOR = ['#ffd257', '#5fe0ff', '#ff8fc8', '#9dee7a'];
 let book = null, open = null, later = false, asked = false; // open = { w, i, to, n: 고친 이름들, need, multi }
 const links = (i) => (book.lk[i] ? book.lk.flatMap((x, k) => (x && k !== i ? [k] : [])) : []);
@@ -17,7 +17,7 @@ const paint = () => {
   $('pick').hidden = !open;
   if (!open) return;
   const o = open;
-  $('pkS').textContent = !o.need ? '등록할 캐릭터 바꾸기' : o.multi ? '다른 게임 창에서 읽었어요' : '고속 스캔이 켜졌어요';
+  $('pkS').textContent = !o.need ? '등록할 캐릭터 바꾸기' : o.multi ? '다른 게임 창이에요' : '고속 스캔이 켜졌어요';
   $('pkC').replaceChildren(...o.n.map((n, k) => mk(n || `${k + 1}번 캐릭`, k === o.i, k, () => { o.i = k; o.to = []; paint(); })));
   if ($('pkN').value !== o.n[o.i]) $('pkN').value = o.n[o.i];
   $('pkL').textContent = links(o.i).length ? '링크된 캐릭터에도 발견물을 같이 등록할까요?' : '다른 캐릭터에도 발견물을 같이 등록할까요?';
@@ -37,7 +37,7 @@ export const drawPick = (b, on) => {
   if (!b || !on) { open = null; later = false; }
   else {
     book = b;
-    if (b.ask && !asked) later = false; // 고르지 않은 채 읽기 시작했다
+    if (b.ask && !asked) later = false; // 고르지 않은 채 게임으로 갔다
     asked = b.ask;
     if (!b.need) later = false;
     if (!open && b.need && !later) open = fill();

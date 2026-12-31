@@ -50,6 +50,8 @@ struct State {
     lk: [bool; N],
     /// 게임 창마다 고른 것. 0 = 아직 읽은 창이 없을 때 고른 것 (처음 읽는 창이 가져간다)
     who: HashMap<u32, Who>,
+    /// 다시 묻기 전에 창마다 고른 것: 같은 캐릭터를 또 고르면 읽던 데서 이어 간다
+    prev: HashMap<u32, Who>,
     /// 고르기 전에 읽은 (발견물, 창)
     hold: Vec<(u32, u32)>,
     /// hub 의 found 를 어디까지 봤나, 창마다 본 월드 아틀라스 (차례, 값)
@@ -257,13 +259,29 @@ impl Book {
         v
     }
 
+    /// 고속 스캔을 켰다: 어느 캐릭터에 등록할지 다시 묻는다 (2027-01-01 사용자)
+    pub fn ask(&self, hub: &Hub) {
+        let mut s = self.m.lock().unwrap();
+        s.take(hub);
+        let l = std::mem::take(&mut s.who);
+        s.prev.extend(l.into_iter().filter(|x| x.0 != 0));
+        hub.ask();
+    }
+
     /// 패널에서 골랐다: {w: 게임 창, i: 캐릭터, to: 함께 등록할 캐릭터들, n: 이름}
     pub fn pick(&self, hub: &Hub, d: &Value) {
         let mut s = self.m.lock().unwrap();
         s.take(hub);
         let (w, who) = (d["w"].as_u64().unwrap_or(0) as u32, who_of(d));
-        if s.who.get(&w).is_some_and(|o| o.0 != who.0) {
-            hub.next(w); // 다른 캐릭터로 바꿨다: 그 창을 처음부터 다시 읽는다
+        // 다른 캐릭터로 바꾸거나 함께 등록할 캐릭터를 더했다: 그 창을 처음부터 다시 읽는다
+        let other = |o: &Who| o.0 != who.0 || who.1.iter().any(|c| !o.1.contains(c));
+        if let Some(o) = s.who.get(&w) {
+            if other(o) {
+                hub.next(w);
+            }
+        } else {
+            // 다시 물은 뒤. w 가 0 이면 어느 창이 가져갈지 모르니 모두 본다
+            s.prev.iter().filter(|(k, o)| (w == 0 || **k == w) && other(o)).for_each(|(k, _)| hub.next(*k));
         }
         let n = clip(d["n"].as_str().unwrap_or(""));
         let c = &mut s.c[who.0];

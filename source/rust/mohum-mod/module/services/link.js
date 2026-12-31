@@ -33,7 +33,8 @@ const beat = setInterval(() => {
   if (t > 2500) pause(true);
   ask();
 }, 1000);
-const push = () => { void handle?.send({ kind: 'set', ...sw, scanOff: sw.scanOff || paused }).catch(() => {}); };
+// ask = 방금 고속 스캔을 켰다: 등록할 캐릭터부터 고른다 (2027-01-01 사용자)
+const push = (ask = false) => { void handle?.send({ kind: 'set', ...sw, scanOff: sw.scanOff || paused, ask }).catch(() => {}); };
 
 // Navigator 를 켤 때마다 한 번 모험웹을 연다. 꺼 둔 채 시작했으면 처음 켤 때 (2026-12-31 사용자)
 let opened = false;
@@ -54,11 +55,12 @@ const stops = [];
 try {
   stops.push(await storage.subscribe((s) => {
     const n = pick(s.values);
-    if (sw.scanOff && !n.scanOff) seen = Date.now(); // 방금 패널에서 켰다
+    const lit = sw.scanOff && !n.scanOff; // 방금 패널에서 켰다
+    if (lit) seen = Date.now();
     if (JSON.stringify(n) === JSON.stringify(sw)) return;
     sw = n;
     paused = false;
-    push();
+    push(lit);
     openOnce();
   }));
   stops.push(await messages.subscribe('cmd', ({ payload }) => {
@@ -67,7 +69,7 @@ try {
     seen = Date.now() + 1;
     pause(false);
     if (payload?.kind === 'hello') tell({});
-    else if (['open', 'rescan', 'pick', 'nav', 'nav-take'].includes(payload?.kind)) void handle?.send(payload).catch(() => {});
+    else if (['open', 'pick', 'nav', 'nav-take'].includes(payload?.kind)) void handle?.send(payload).catch(() => {});
   }));
 } catch { /* 아래에서 시작은 한다 */ }
 
