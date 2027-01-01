@@ -46,6 +46,8 @@ use windows::core::w;
 /// module/manifest.json 의 version 과 같아야 한다 (시험이 확인)
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SITE: &str = "https://mohum-dho.web.app/";
+/// 휠이 안 될 때 DPI 설정하는 법: 홈페이지로 실행, 런처로 실행 (2027-01-01 사용자)
+const DPI: [&str; 2] = ["https://dhomap.wordpress.com/navi/", "https://www.inven.co.kr/board/dho/498/22447"];
 
 /// 기록과 못 읽은 이름은 Navigator 가 준 데이터 폴더에
 fn beside(name: &str) -> PathBuf {
@@ -186,10 +188,14 @@ fn open_site(port: Option<u16>, on: bool) {
     }
     *l = Some(Instant::now());
     let url = port.filter(|_| on).map_or(SITE.to_string(), |p| format!("{SITE}?scan={p}"));
+    let ok = open_url(&url, "mohum.url");
+    log(&format!("[모험웹] 열기 {}", if ok { "됨" } else { "실패" }));
+}
+
+fn open_url(url: &str, file: &str) -> bool {
     let dir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    let f = beside("mohum.url");
-    let r = std::fs::write(&f, format!("[InternetShortcut]\r\nURL={url}\r\n")).and_then(|_| std::process::Command::new(format!(r"{dir}\explorer.exe")).arg(&f).spawn());
-    log(&format!("[모험웹] 열기 {}", if r.is_ok() { "됨" } else { "실패" }));
+    let f = beside(file);
+    std::fs::write(&f, format!("[InternetShortcut]\r\nURL={url}\r\n")).and_then(|_| std::process::Command::new(format!(r"{dir}\explorer.exe")).arg(&f).spawn()).is_ok()
 }
 
 /// 게임 화면 안내 창들: 만든 스레드에서 메시지를 돌린다
@@ -273,6 +279,11 @@ fn main() {
                 Some("nav") => turn.refresh(),
                 Some("nav-take") => turn.take(),
                 Some("pick") => book.pick(&hub, &l["data"]),
+                Some("dpi") => {
+                    if let Some(u) = l["data"]["n"].as_u64().and_then(|n| DPI.get(n as usize)) {
+                        open_url(u, "dpi.url");
+                    }
+                }
                 Some("open") => open_site(port, ctl.all.load(Ordering::SeqCst)),
                 _ => {}
             },

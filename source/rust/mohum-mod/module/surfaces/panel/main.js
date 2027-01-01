@@ -122,6 +122,7 @@ const cmd = (kind, more) => messages.publish('cmd', { kind, ...more }).catch(() 
 $('go').addEventListener('click', () => void cmd('open'));
 $('chg').addEventListener('click', () => { openPick(); draw(); });
 document.addEventListener('pick', (e) => { if (e.detail) void cmd('pick', e.detail); draw(); });
+for (const b of document.querySelectorAll('[data-dpi]')) b.addEventListener('click', () => void cmd('dpi', { n: +b.dataset.dpi }));
 $('again').addEventListener('click', () => void cmd('nav'));
 $('take').addEventListener('click', () => void cmd('nav-take'));
 // 창이 닫히면 스캐너를 끈다. 끄고 알리는 것은 service 가 한다 (services/link.js)

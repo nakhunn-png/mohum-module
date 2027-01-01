@@ -47,6 +47,10 @@ const SAME: f64 = 7.0;
 /// 이름을 못 읽었을 때 그림만으로 앨범을 알아보려면 맞아야 하는 칸
 const ENOUGH: usize = 3;
 
+/// 게임 그림의 테두리가 남들과 다른 물건 (1288개 가운데 이 셋뿐. 2027-01-01 사용자: 모았는데 못 읽음).
+/// 황금 사과는 빛이 테두리까지 번지고, 나머지 둘은 테두리가 어두운 회색(128)이다. 그림으로 모은 칸인지 본다
+const BARE: [&str; 3] = ["황금 사과", "선원용 목조 여신상", "선원용 승리의 리본"];
+
 struct Item {
     key: String,
     /// 게임에 나오는 그림. 이름이 같은 그림이 여럿이면 뒤의 것은 앞의 것이 안 맞을 때만 본다
@@ -157,6 +161,8 @@ pub struct Reader {
     albums: Vec<Album>,
     /// 그림 번호 → 12x12
     pics: Vec<Vec<u8>>,
+    /// 테두리가 다른 그림들의 번호 (BARE)
+    bare: Vec<usize>,
     /// ? 그림
     miss: Gray,
     font: Gulim,
@@ -194,19 +200,33 @@ impl Reader {
         }).collect()).collect();
         let mut font = Gulim::che(14).expect("굴림체");
         let titles = Names::new(&mut font, titles);
-        Reader { albums, pics, miss: recog::pngio::load_rgb(MISSING).expect("? 그림").to_gray_cv(), font, titles, of, tips: HashMap::new() }
+        let bare = albums.iter().flat_map(|a| a.items.iter()).filter(|i| BARE.contains(&i.name())).flat_map(|i| i.pics.iter().copied()).collect();
+        Reader { albums, pics, bare, miss: recog::pngio::load_rgb(MISSING).expect("? 그림").to_gray_cv(), font, titles, of, tips: HashMap::new() }
     }
 
     fn slot(&self, g: &Rgb, x: i64, y: i64) -> Slot {
         if !inside(g, x, y) {
             Slot::None
-        } else if framed(g, x, y) {
+        } else if framed(g, x, y) || self.bare(g, x, y) {
             Slot::Got
         } else if ncc(&g.crop(x, y, x + SLOT, y + SLOT).to_gray_cv(), &self.miss) > 0.8 || faded(g, x, y) {
             Slot::Missing
         } else {
             Slot::None
         }
+    }
+
+    /// 테두리가 남들과 다른 물건을 모은 칸. 못 모은 흐린 그림은 자료와 11 넘게 다르다
+    fn bare(&self, g: &Rgb, x: i64, y: i64) -> bool {
+        let gray = |x: i64, y: i64| {
+            let p = g.px(x as usize, y as usize);
+            p.iter().all(|v| (100..=205).contains(v)) && p[0].abs_diff(p[2]) <= 16
+        };
+        if ![(0, 0), (SLOT - 1, 0), (0, SLOT - 1), (SLOT - 1, SLOT - 1)].iter().all(|(a, b)| gray(x + a, y + b)) {
+            return false;
+        }
+        let d = small(g, x, y);
+        self.bare.iter().any(|p| gap(&self.pics[*p], &d) <= SAME)
     }
 
     fn row(&self, g: &Rgb, x: i64, y: i64) -> bool {
@@ -656,6 +676,7 @@ mod tests {
     #[test]
     fn table() {
         let mut rd = Reader::new();
+        assert_eq!(rd.bare.len(), BARE.len());
         assert_eq!((rd.albums.len(), rd.albums.iter().map(|a| a.items.len()).sum::<usize>()), (170, 1246));
         assert!(rd.albums.iter().all(|a| (3..=10).contains(&a.items.len())));
         // 이름이 모두 다른 앨범으로 읽히지 않는다 (글자 간격 둘 다)
@@ -985,6 +1006,24 @@ mod tests {
                 got.sort();
                 real.sort();
                 assert_eq!(got, real, "{n} {}", a[1]);
+            }
+        }
+    }
+
+    /// 테두리가 다른 물건을 아직 못 모아 흐리게 보일 때는 모은 것으로 치지 않는다
+    #[test]
+    fn bare_faded() {
+        let rd = Reader::new();
+        let g = load("memo_p15.png");
+        let h = load("memo_p16.png");
+        for (g, x, y) in [(&g, O.0 + COLUMN + 3 * STEP, O.1 + STEP), (&h, O.0 + STEP, O.1 + STEP), (&h, O.0 + STEP, O.1 + 153 + STEP)] {
+            assert_eq!(rd.slot(g, x, y), Slot::Got);
+            for back in [[20u32, 30, 90], [40, 40, 60], [10, 15, 40]] {
+                for t in [40u32, 50, 60] {
+                    let mut f = g.clone();
+                    f.data.chunks_exact_mut(3).for_each(|p| (0..3).for_each(|c| p[c] = ((p[c] as u32 * t + back[c] * (100 - t)) / 100) as u8));
+                    assert_ne!(rd.slot(&f, x, y), Slot::Got, "{x},{y} {back:?} {t}");
+                }
             }
         }
     }

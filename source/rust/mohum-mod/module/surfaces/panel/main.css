@@ -156,3 +156,8 @@ footer .say { color: #ffd98a; font-weight: 700; }
 .sw.row span, .sw.row input:checked ~ span { color: #fff4dc; }
 .sw.row i { flex: none; }
 .new .quest { margin-bottom: 8px; }
+/* 휠이 안 될 때 보는 안내: 눈에 크게 띄지 않게 (2027-01-01 사용자) */
+.dpi { margin: -8px 0 8px; font-size: 11.5px; color: #8fa1b2; }
+.dpi button { height: auto; padding: 0; margin-left: 8px; border: 0; background: none; color: inherit; text-decoration: underline; text-decoration-color: #4a5d6e; text-underline-offset: 3px; }
+.dpi button:hover { color: #ffd98a; }
+.new .dpi { margin: -4px 0 6px; }

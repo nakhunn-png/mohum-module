@@ -69,7 +69,7 @@ try {
     seen = Date.now() + 1;
     pause(false);
     if (payload?.kind === 'hello') tell({});
-    else if (['open', 'pick', 'nav', 'nav-take'].includes(payload?.kind)) void handle?.send(payload).catch(() => {});
+    else if (['open', 'dpi', 'pick', 'nav', 'nav-take'].includes(payload?.kind)) void handle?.send(payload).catch(() => {});
   }));
 } catch { /* 아래에서 시작은 한다 */ }
 
