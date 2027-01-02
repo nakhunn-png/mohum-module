@@ -161,3 +161,7 @@ footer .say { color: #ffd98a; font-weight: 700; }
 .dpi button { height: auto; padding: 0; margin-left: 8px; border: 0; background: none; color: inherit; text-decoration: underline; text-decoration-color: #4a5d6e; text-underline-offset: 3px; }
 .dpi button:hover { color: #ffd98a; }
 .new .dpi { margin: -4px 0 6px; }
+
+.sw.row .cast { margin: -3px 10px -3px auto; }
+.castU { margin: 0; padding: 2px 0 8px; font-size: 12.5px; color: #fff4dc; user-select: text; -webkit-user-select: text; }
+.castU[hidden] { display: none; }

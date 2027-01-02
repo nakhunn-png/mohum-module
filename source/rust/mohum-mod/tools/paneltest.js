@@ -2,6 +2,7 @@
 const http = require("http"), fs = require("fs"), path = require("path"), R = path.join(__dirname, "../module");
 const SDK = `const W = window, subs = [], ch = {}; W.store = {}; W.sent = [];
 export const storage = { getSnapshot: async () => ({ values: { ...W.store } }), get: async (k) => W.store[k] ?? null, subscribe: async (f) => { subs.push(f); return () => {}; }, batch: async ({ operations }) => { for (const o of operations) W.store[o.key] = o.value; for (const f of subs) f({ values: { ...W.store } }); } };
+export const telemetry = { subscribe: async (f) => { W.tele = f; return () => { W.tele = null; }; } };   // window.tele({ position: { quality: "live", value: { x, y } }, heading: … })
 export const notifications = { show: async (n) => { (W.toasts ??= []).push(n); return {}; } };
 export const messages = { publish: async (c, payload) => { for (const f of ch[c] ?? []) f({ payload: structuredClone(payload) }); }, subscribe: async (c, f) => { (ch[c] ??= []).push(f); return () => {}; } };
 export const sidecars = { startResident: async (id, o, on) => { W.input = o.input; W.side = (s) => on({ kind: 'message', data: s }); W.st = (state, code) => on({ kind: 'state', state, reason: code ? { code } : null }); setTimeout(() => W.st('running'), 0); return { send: async (m) => { W.sent.push(m); }, stop: async () => {} }; } };`;

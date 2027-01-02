@@ -91,6 +91,12 @@ impl NavHub {
         self.m.lock().unwrap().1.contains_key(&wid)
     }
 
+    /// 이 창의 배 위치를 마지막으로 보낸 시각
+    #[allow(dead_code)] // 모험냥이 모듈만 쓴다
+    pub fn at(&self, wid: Hwnd) -> Option<f64> {
+        self.m.lock().unwrap().1.get(&wid).and_then(|s| s["at"].as_f64())
+    }
+
     pub fn drop_ship(&self, wid: Hwnd) {
         let mut g = self.m.lock().unwrap();
         if g.1.remove(&wid).is_some() {

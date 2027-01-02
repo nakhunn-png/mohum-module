@@ -1,6 +1,6 @@
 // Navigator 가 켜지면 상주 프로그램 mohum(스캐너·네비)을 시작하고, 패널과 잇는다.
 // 패널의 스위치는 storage 의 ui.off·ui.scanOff·ui.navOff·ui.questOff·ui.questSendOff·ui.questHudOff 에 남는다. 지금 상태는 메시지 'state', 단추는 메시지 'cmd' 로 오간다.
-import { messages, notifications, sidecars, storage } from '@dho/sdk';
+import { messages, notifications, sidecars, storage, telemetry } from '@dho/sdk';
 
 let handle = null, last = { side: 'starting' };
 const tell = (v) => { last = { ...last, ...v }; void messages.publish('state', last).catch(() => {}); };
@@ -81,4 +81,27 @@ try {
   tell({ side: 'stopped', code: error?.code ?? 'sdk.failed' });
 }
 
-addEventListener('dho-service-stop', () => { clearInterval(beat); clearTimeout(wait); for (const f of stops) f(); void handle?.stop(); }, { once: true });
+// Navigator 가 읽은 배 좌표·방향을 상주 프로그램에 넘긴다 (2027-01-02 사용자: 시세 모듈 1.5.5 의 pipe.js 와 같은 방법).
+// 바뀌면 바로(0.2초에 한 번까지), 그대로여도 1초마다 보낸다. 1초 넘게 못 읽으면 좌표 없이 한 번 보낸다 → 상주 프로그램이 직접 읽는다
+const NAVI_MIN_MS = 200, NAVI_KEEP_MS = 1000, NAVI_BLINK_MS = 1000;
+let navi = null, naviSent = null, naviAt = 0, naviGone = 0;
+const pushNavi = () => {
+  const t = Date.now();
+  if (navi && naviGone && t - naviGone > NAVI_BLINK_MS) navi = null;
+  const text = JSON.stringify(navi);
+  if (!navi && !naviSent) return;
+  if (navi && t - naviAt < (text === naviSent ? NAVI_KEEP_MS : NAVI_MIN_MS)) return;
+  naviSent = navi && text; naviAt = t;
+  void handle?.send({ kind: 'navi', ...navi }).catch(() => {});
+};
+try {
+  stops.push(await telemetry.subscribe((s) => {
+    const p = s.position, h = s.heading, live = p?.quality === 'live' && p.value;
+    naviGone = live ? 0 : naviGone || Date.now();
+    if (live) navi = { x: p.value.x, y: p.value.y, hd: h?.quality === 'live' && h.value ? h.value.degrees : null };
+    pushNavi();
+  }));
+} catch { /* 좌표를 못 받으면 상주 프로그램이 전처럼 직접 읽는다 */ }
+const naviPoll = setInterval(pushNavi, NAVI_MIN_MS);
+
+addEventListener('dho-service-stop', () => { clearInterval(beat); clearInterval(naviPoll); clearTimeout(wait); for (const f of stops) f(); void handle?.stop(); }, { once: true });

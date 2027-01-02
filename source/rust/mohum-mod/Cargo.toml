@@ -1,6 +1,6 @@
 [package]
 name = "mohum-mod"
-version = "1.2.0"
+version = "1.2.2"
 edition = "2024"
 description = "모험냥이 스캐너·네비 모듈: DHO Navigator 가 켜 두는 프로그램. 스캐너(mohum-scan)와 네비(mohum-nav)의 읽기를 함께 돌린다"
 
@@ -12,4 +12,4 @@ path = "src/main.rs"
 recog = { path = "../crates/recog" }
 capture = { path = "../crates/capture" }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
-windows = { version = "=0.58.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Networking_WinHttp", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "=0.58.0", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Networking_WinHttp", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_SystemInformation", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }

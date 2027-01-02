@@ -4,7 +4,7 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -370,9 +370,18 @@ impl Hub {
     }
 }
 
+/// 열린 자리 (0 = 아직 없음)
+static OPEN: AtomicU16 = AtomicU16::new(0);
+
+/// 방송용 주소
+pub fn cast() -> Option<String> {
+    Some(OPEN.load(Ordering::SeqCst)).filter(|p| *p > 0).map(crate::cast::url)
+}
+
 pub fn start(hub: Arc<Hub>) -> Option<u16> {
     let l = (PORT..PORT + 20).find_map(|p| TcpListener::bind(("127.0.0.1", p)).ok())?;
     let port = l.local_addr().ok()?.port();
+    OPEN.store(port, Ordering::SeqCst);
     std::thread::spawn(move || {
         for s in l.incoming().flatten() {
             let hub = hub.clone();
@@ -389,7 +398,7 @@ fn handle(mut s: TcpStream, hub: &Hub) -> std::io::Result<()> {
     let mut r = BufReader::new(s.try_clone()?);
     let mut first = String::new();
     r.read_line(&mut first)?;
-    let (mut origin, mut len) = (String::new(), 0usize);
+    let (mut origin, mut host, mut len) = (String::new(), String::new(), 0usize);
     loop {
         let mut line = String::new();
         if r.read_line(&mut line)? == 0 || line.trim().is_empty() {
@@ -398,6 +407,8 @@ fn handle(mut s: TcpStream, hub: &Hub) -> std::io::Result<()> {
         if let Some((k, v)) = line.split_once(':') {
             if k.trim().eq_ignore_ascii_case("origin") {
                 origin = v.trim().to_string();
+            } else if k.trim().eq_ignore_ascii_case("host") {
+                host = v.trim().to_string();
             } else if k.trim().eq_ignore_ascii_case("content-length") {
                 len = v.trim().parse().unwrap_or(0).min(1_048_576);
             }
@@ -405,6 +416,9 @@ fn handle(mut s: TcpStream, hub: &Hub) -> std::io::Result<()> {
     }
     let mut it = first.split_whitespace();
     let (method, url) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
+    if crate::cast::serve(&mut s, method, url, &origin, &host)? {
+        return Ok(()); // OBS 의 방송용 주소
+    }
     let (path, query) = url.split_once('?').unwrap_or((url, ""));
     if !ORIGINS.contains(&origin.as_str()) {
         return s.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -493,8 +507,24 @@ mod tests {
         serde_json::from_str(got.split("data: ").nth(n).unwrap().trim()).unwrap()
     }
 
+    /// OBS 의 방송용 주소는 Origin 없이, 이 PC 의 주소로 물을 때만. 나머지 길은 예전처럼 막는다
+    #[test]
+    fn cast_without_origin() {
+        let _one = crate::cast::module_tests::ONE.lock();
+        let port = start(Arc::new(Hub::new("t".into(), || {}))).unwrap();
+        assert_eq!(cast(), Some(format!("http://127.0.0.1:{}/cast", OPEN.load(Ordering::SeqCst))));
+        for (path, more, want) in [("/cast", "", "200"), ("/cast.bin", "", "200"), ("/found", "", "403"), ("/quit", "", "403"), ("/cast", "Origin: https://example.com\r\n", "403")] {
+            let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            c.write_all(format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{more}\r\n").as_bytes()).unwrap();
+            let mut b = [0u8; 12];
+            c.read_exact(&mut b).unwrap();
+            assert_eq!(std::str::from_utf8(&b).unwrap(), format!("HTTP/1.1 {want}"), "{path} {more}");
+        }
+    }
+
     #[test]
     fn talks_to_web() {
+        let _one = crate::cast::module_tests::ONE.lock();
         let hub = Arc::new(Hub::new("s1".into(), || {}));
         assert!(hub.add(1, 100) && !hub.add(1, 100) && hub.add(2, 100));
         let port = start(hub.clone()).unwrap();

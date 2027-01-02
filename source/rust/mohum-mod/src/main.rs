@@ -3,12 +3,14 @@
 //! 화면만 읽는다: 게임 파일·메모리를 건드리지 않고 키·마우스도 보내지 않는다. 인터넷에는 퀘스트 스캐너의 기록만, 자동전송을 켜 두었을 때 올린다.
 //!
 //! - 스캐너: mohum-scan 의 읽기·게임 화면 안내를 그대로 (발견물·세계지도·메모리얼 앨범). 게임이 맨 앞 창일 때 필요한 칸만 복사한다.
-//! - 네비: mohum-nav 의 읽기를 그대로. 켤 때와 「새로고침」을 누를 때 다른 네비를 보고, 먼저 읽고 있으면 쉰다 (nav::Turn).
+//! - 네비: 바다에서는 Navigator 가 읽은 좌표를 받는다 (navi.rs). 그것이 없을 때만 mohum-nav 의 읽기를 그대로. 켤 때와 「새로고침」을 누를 때 다른 네비를 보고, 먼저 읽고 있으면 쉰다 (nav::Turn).
 //! - 퀘스트 스캐너: mohum-quest 의 읽기를 그대로 (quest.rs). 바다에서는 쉰다.
 //! - 읽는 창은 Navigator 가 알려 준 게임 창뿐이다 (`target` 줄의 clients).
 #[path = "../../mohum-scan/src/atlas.rs"]
 mod atlas;
 mod book;
+#[path = "../../mohum-scan/src/cast.rs"]
+mod cast;
 #[path = "../../mohum-scan/src/cats.rs"]
 mod cats;
 #[path = "../../mohum-scan/src/grab.rs"]
@@ -24,6 +26,7 @@ mod link;
 mod memo;
 #[path = "../../crates/gamji/src/nav.rs"]
 mod nav;
+mod navi;
 #[path = "../../mohum-nav/src/read.rs"]
 mod navread;
 mod quest;
@@ -131,9 +134,12 @@ impl Ctl {
     }
 }
 
+fn hw(v: &Value) -> Option<Hwnd> {
+    v["hwnd"].as_str().and_then(|s| Hwnd::from_str_radix(s.trim_start_matches("0x"), 16).ok())
+}
+
 /// `target` 줄의 게임 창들. clients 가 없으면 hud·survey 만
 fn windows_of(line: &Value) -> Vec<Hwnd> {
-    let hw = |v: &Value| v["hwnd"].as_str().and_then(|s| Hwnd::from_str_radix(s.trim_start_matches("0x"), 16).ok());
     let mut l: Vec<Hwnd> = match line["clients"].as_array() {
         Some(c) => c.iter().filter(|c| c["minimized"].as_bool() != Some(true)).filter_map(hw).collect(),
         None => ["hud", "survey"].iter().filter_map(|r| hw(&line[*r])).collect(),
@@ -164,7 +170,7 @@ fn report(ctl: Arc<Ctl>, book: Arc<book::Book>, hub: Arc<link::Hub>, ships: Arc<
     loop {
         ctl.tell(&hub); // 웹에서 끈 것도 바로 끊는다
         let ship = ships.ship().map(|s| json!({ "x": s["x"], "y": s["y"], "hd": s["hd"].as_f64().or(s["bw"].as_f64()).map(|d| d.round()) }));
-        let v = json!({ "kind": "state", "scan": hub.panel(), "exe": ctl.exe.load(Ordering::SeqCst), "other": turn.other(), "navBusy": turn.busy(), "navUnsure": turn.unsure(), "navReads": turn.reads(), "ship": ship, "linked": linked, "quest": quest::state(), "questExe": ctl.quest_exe.load(Ordering::SeqCst) });
+        let v = json!({ "kind": "state", "scan": hub.panel(), "exe": ctl.exe.load(Ordering::SeqCst), "other": turn.other(), "navBusy": turn.busy(), "navUnsure": turn.unsure(), "navReads": turn.reads(), "ship": ship, "linked": linked, "quest": quest::state(), "questExe": ctl.quest_exe.load(Ordering::SeqCst), "cast": link::cast() });
         if v != last {
             emit(v.clone());
             last = v;
@@ -240,6 +246,7 @@ fn main() {
     let ships = Arc::new(nav::NavHub::default());
     ships.set_app("모험냥이", VERSION);
     // 네비를 읽을 차례: 켤 때 한 번, 그 뒤에는 「새로고침」을 누를 때만 다른 네비를 본다
+    let navi = navi::Navi::new(ships.clone());
     let turn = nav::Turn::new(ships.clone(), "모험 모듈", log);
     ctl.set(&hello["input"], &hub);
     turn.set(ctl.nav.load(Ordering::SeqCst));
@@ -261,12 +268,17 @@ fn main() {
         });
         let c = ctl.clone();
         std::thread::spawn(move || quest::sender(move || c.quest_on()));
-        let (c, t) = (ctl.clone(), turn.clone());
-        std::thread::spawn(move || navread::Reader::new(ships, Default::default(), move || c.nav_wins(t.reads())).run());
+        let (c, t, n) = (ctl.clone(), turn.clone(), navi.clone());
+        std::thread::spawn(move || n.run(|| c.nav_wins(t.reads())));
+        let (c, t, n) = (ctl.clone(), turn.clone(), navi.clone());
+        std::thread::spawn(move || navread::Reader::new(ships, Default::default(), move || n.rest(c.nav_wins(t.reads()))).run());
     }
     for l in lines {
         match l["t"].as_str() {
-            Some("target") => *ctl.wins.lock().unwrap() = windows_of(&l),
+            Some("target") => {
+                *ctl.wins.lock().unwrap() = windows_of(&l);
+                navi.survey(hw(&l["survey"]));
+            }
             Some("message") => match l["data"]["kind"].as_str() {
                 Some("set") => {
                     // 패널에서 고속 스캔을 켰다: 읽기 전에 등록할 캐릭터부터 고른다 (2027-01-01 사용자)
@@ -276,6 +288,7 @@ fn main() {
                     ctl.set(&l["data"], &hub);
                     turn.set(ctl.nav.load(Ordering::SeqCst));
                 }
+                Some("navi") => navi.put(&l["data"]),
                 Some("nav") => turn.refresh(),
                 Some("nav-take") => turn.take(),
                 Some("pick") => book.pick(&hub, &l["data"]),
