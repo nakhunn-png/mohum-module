@@ -83,6 +83,12 @@ fn white(g: &Rgb) -> Mask {
     g.min_channel().gt(200.0)
 }
 
+/// 모험웹이 이름이 같은 퀘스트를 가르려고 뒤에 붙인 괄호를 뗀 이름. 게임에는 「중급 모험가과정 수료 검정 시험」처럼 괄호 없이 나온다 (2027-01-03 사용자)
+fn bare(n: &str) -> Option<String> {
+    let (a, b) = n.split_once('(')?;
+    b.ends_with(')').then(|| a.trim_end().replace("검정시험", "검정 시험"))
+}
+
 /// 게임에 적힐 수 있는 다른 표기
 fn spellings(n: &str) -> BTreeSet<String> {
     let mut v = BTreeSet::from([n.to_string()]);
@@ -171,6 +177,13 @@ impl Reader {
         let mut ids: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, q) in quests.iter().enumerate() {
             for s in spellings(q.name) {
+                ids.entry(s).or_default().push(i);
+            }
+        }
+        // 괄호 없는 이름의 퀘스트가 따로 있으면 그것이 그 이름의 주인이다
+        let own: BTreeSet<&str> = quests.iter().map(|q| q.name).collect();
+        for (i, q) in quests.iter().enumerate() {
+            for s in bare(q.name).filter(|b| !own.contains(b.as_str())).iter().flat_map(|b| spellings(b)) {
                 ids.entry(s).or_default().push(i);
             }
         }
@@ -440,6 +453,28 @@ mod tests {
                 }
                 assert_eq!(rd.dialog(&g).map(|d| BOXES[d.0]), Some(*b), "간격 {e} {i} 폭 {more}");
                 }
+            }
+        }
+    }
+
+    /// 게임에는 괄호 없이 나오는 이름 (2027-01-03 사용자가 보낸 화면)
+    #[test]
+    fn reads_names_without_brackets() {
+        let mut rd = Reader::new();
+        let mut f = Gulim::che(14).unwrap();
+        for (n, want) in [("중급 모험가과정 수료 검정 시험", vec!["q2567", "q4744", "q4997"]), ("상급 모험가과정 수료 검정 시험", vec!["q1906", "q2501", "q4559"])] {
+            let m = trim_mask(&tpl(&mut f, n, 0).unwrap().gt(100.0)).unwrap();
+            assert_eq!(rd.text(&m, false).as_deref(), Some(n));
+            let mut ids: Vec<&str> = rd.which(n, None).iter().map(|q| q.id).collect();
+            ids.sort();
+            assert_eq!(ids, want);
+            println!("{n} {:?}", rd.info(n, None));
+        }
+        if let Ok(p) = std::env::var("QUEST_SHOT") {
+            let g = recog::pngio::load_rgb(&std::fs::read(p).unwrap()).unwrap();
+            let t = trim_mask(&white(&g)).unwrap();
+            for s in &rd.sets {
+                println!("화면 {:?}", s.names.best(&t.to_gray()));
             }
         }
     }

@@ -170,7 +170,7 @@ fn report(ctl: Arc<Ctl>, book: Arc<book::Book>, hub: Arc<link::Hub>, ships: Arc<
     loop {
         ctl.tell(&hub); // 웹에서 끈 것도 바로 끊는다
         let ship = ships.ship().map(|s| json!({ "x": s["x"], "y": s["y"], "hd": s["hd"].as_f64().or(s["bw"].as_f64()).map(|d| d.round()) }));
-        let v = json!({ "kind": "state", "scan": hub.panel(), "exe": ctl.exe.load(Ordering::SeqCst), "other": turn.other(), "navBusy": turn.busy(), "navUnsure": turn.unsure(), "navReads": turn.reads(), "ship": ship, "linked": linked, "quest": quest::state(), "questExe": ctl.quest_exe.load(Ordering::SeqCst), "cast": link::cast() });
+        let v = json!({ "kind": "state", "scan": hub.panel(), "exe": ctl.exe.load(Ordering::SeqCst), "other": turn.other(), "navBusy": turn.busy(), "navUnsure": turn.unsure(), "navReads": turn.reads(), "ship": ship, "linked": linked, "quest": quest::state(), "questExe": ctl.quest_exe.load(Ordering::SeqCst) });
         if v != last {
             emit(v.clone());
             last = v;
@@ -297,6 +297,8 @@ fn main() {
                         open_url(u, "dpi.url");
                     }
                 }
+                // 방송용 HUD 안내 페이지 (2027-01-03 사용자)
+                Some("cast") => drop(open_url(cast::HELP, "cast.url")),
                 Some("open") => open_site(port, ctl.all.load(Ordering::SeqCst)),
                 _ => {}
             },

@@ -125,13 +125,8 @@ document.addEventListener('pick', (e) => { if (e.detail) void cmd('pick', e.deta
 for (const b of document.querySelectorAll('[data-dpi]')) b.addEventListener('click', () => void cmd('dpi', { n: +b.dataset.dpi }));
 $('again').addEventListener('click', () => void cmd('nav'));
 $('take').addEventListener('click', () => void cmd('nav-take'));
-// 방송용 주소 복사 (2027-01-02 사용자): OBS 「브라우저」 소스에 붙여 넣는다. 복사가 막히면 주소를 글자로 보인다
-$('cast').addEventListener('click', async () => {
-  const u = now.s?.cast; if (!u) return;
-  let ok = false; try { await navigator.clipboard.writeText(u); ok = true; } catch { /* 막힘 */ }
-  $('castU').hidden = ok; $('castU').textContent = ok ? '' : u; $('cast').textContent = ok ? '복사했어요' : '방송용 주소';
-  setTimeout(() => { $('cast').textContent = '방송용 주소 복사'; }, 2000);
-});
+// [스트리머용] (2027-01-03 사용자): OBS 에 끌어다 놓는 안내 페이지를 연다
+$('cast').addEventListener('click', () => void cmd('cast'));
 // 창이 닫히면 스캐너를 끈다. 끄고 알리는 것은 service 가 한다 (services/link.js)
 let gone = false;
 addEventListener('pagehide', () => { gone = true; void cmd('bye'); }, { once: true });

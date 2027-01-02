@@ -4,7 +4,7 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -370,26 +370,18 @@ impl Hub {
     }
 }
 
-/// 열린 자리 (0 = 아직 없음)
-static OPEN: AtomicU16 = AtomicU16::new(0);
-
-/// 방송용 주소
-pub fn cast() -> Option<String> {
-    Some(OPEN.load(Ordering::SeqCst)).filter(|p| *p > 0).map(crate::cast::url)
-}
-
 pub fn start(hub: Arc<Hub>) -> Option<u16> {
     let l = (PORT..PORT + 20).find_map(|p| TcpListener::bind(("127.0.0.1", p)).ok())?;
     let port = l.local_addr().ok()?.port();
-    OPEN.store(port, Ordering::SeqCst);
-    std::thread::spawn(move || {
+    crate::cast::open(); // 방송용 주소 (OBS)
+    crate::cast::go(Box::new(move || {
         for s in l.incoming().flatten() {
             let hub = hub.clone();
-            std::thread::spawn(move || {
+            crate::cast::go(Box::new(move || {
                 let _ = handle(s, &hub);
-            });
+            }));
         }
-    });
+    }));
     Some(port)
 }
 
@@ -512,7 +504,6 @@ mod tests {
     fn cast_without_origin() {
         let _one = crate::cast::module_tests::ONE.lock();
         let port = start(Arc::new(Hub::new("t".into(), || {}))).unwrap();
-        assert_eq!(cast(), Some(format!("http://127.0.0.1:{}/cast", OPEN.load(Ordering::SeqCst))));
         for (path, more, want) in [("/cast", "", "200"), ("/cast.bin", "", "200"), ("/found", "", "403"), ("/quit", "", "403"), ("/cast", "Origin: https://example.com\r\n", "403")] {
             let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
             c.write_all(format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{more}\r\n").as_bytes()).unwrap();
